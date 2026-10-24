@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Remindr",
+  "version": "0.1.0",
+  "description": "Personal reminder hub: spaced repetition, anime airing, coding contests, habits and deadlines — with a daily digest.",
+  "minimum_chrome_version": "110",
+  "permissions": [
+    "storage",
+    "alarms",
+    "notifications",
+    "contextMenus",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://graphql.anilist.co/*",
+    "https://codeforces.com/*",
+    "https://leetcode.com/*"
+  ],
+  "background": {
+    "service_worker": "src/background/service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Remindr",
+    "default_popup": "src/ui/popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_ui": {
+    "page": "src/ui/options/options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
