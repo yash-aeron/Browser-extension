@@ -1,0 +1,84 @@
+import { describe, it, expect } from 'vitest';
+import { notificationsToFire, pruneFired } from '../src/core/notify.js';
+
+const UTC = 'UTC';
+const DAY = 86_400_000;
+const NOW = Date.UTC(2026, 9, 24, 12); // Sat Oct 24 2026, 12:00 UTC
+const EOD = Date.UTC(2026, 9, 25) - 1;
+
+const problem = (over = {}) => ({
+  id: 'p1',
+  type: 'problem',
+  title: 'Two Sum',
+  archived: false,
+  snoozedUntil: null,
+  dueAt: Date.UTC(2026, 9, 24, 18),
+  ...over,
+});
+
+const fire = (items) => notificationsToFire(items, {}, NOW, UTC);
+
+describe('notificationsToFire — problems', () => {
+  it('fires once per local day for a due problem, with a stable key', () => {
+    const a = fire([problem()]);
+    const b = fire([problem()]);
+    expect(a).toHaveLength(1);
+    expect(a).toEqual(b); // two ticks in a row → same key → downstream dedup
+    expect(a[0].key).toBe('problem:p1:2026-10-24');
+    expect(a[0].message).toBe('Review due today');
+    expect(a[0].itemId).toBe('p1');
+  });
+
+  it('says how overdue a problem is', () => {
+    const [entry] = fire([problem({ dueAt: Date.UTC(2026, 9, 22, 9) })]);
+    expect(entry.message).toBe('Review due 2d overdue');
+  });
+
+  it('stays quiet for future problems and archived ones', () => {
+    expect(fire([problem({ dueAt: EOD + 1 })])).toHaveLength(0);
+    expect(fire([problem({ dueAt: NOW + DAY, archived: true })])).toHaveLength(0);
+  });
+
+  it('stays quiet while a snooze is active', () => {
+    expect(fire([problem({ snoozedUntil: NOW + 3600_000 })])).toHaveLength(0);
+  });
+
+  it('re-notifies when a snooze lapses (fresh, non-colliding key)', () => {
+    const snoozedUntil = NOW - 1;
+    const [entry] = fire([problem({ snoozedUntil })]);
+    expect(entry.key).toBe(`problem:p1:snooze:${snoozedUntil}`);
+    expect(entry.message).toBe('Snooze finished — still due today');
+  });
+
+  it('does not re-notify a lapsed snooze for a problem no longer due today', () => {
+    expect(fire([problem({ snoozedUntil: NOW - 1, dueAt: NOW + 2 * DAY })])).toHaveLength(0);
+  });
+
+  it('snooze keys differ per snooze, so re-snoozing re-notifies later', () => {
+    const a = fire([problem({ snoozedUntil: NOW - 1000 })]);
+    const b = fire([problem({ snoozedUntil: NOW - 500 })]);
+    expect(a[0].key).not.toBe(b[0].key);
+  });
+
+  it('handles an empty list', () => {
+    expect(fire([])).toEqual([]);
+  });
+});
+
+describe('pruneFired', () => {
+  it('drops entries older than the cutoff and keeps recent ones', () => {
+    const fired = {
+      'problem:a:2026-09-01': NOW - 40 * DAY, // 40d old → gone
+      'problem:b:2026-10-24': NOW - 1, // fresh → kept
+      'problem:c:2026-10-24': 'garbage', // malformed → dropped
+    };
+    expect(pruneFired(fired, NOW)).toEqual({ 'problem:b:2026-10-24': NOW - 1 });
+  });
+
+  it('never mutates its input and tolerates null', () => {
+    const fired = { k: NOW };
+    pruneFired(fired, NOW);
+    expect(fired).toEqual({ k: NOW });
+    expect(pruneFired(null, NOW)).toEqual({});
+  });
+});
