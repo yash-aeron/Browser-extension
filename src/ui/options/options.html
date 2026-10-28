@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <title>Remindr options</title>
+  <link rel="stylesheet" href="../shared/fonts.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="page-head">
+      <h1>Remindr options</h1>
+      <span id="saved" class="saved" role="status"></span>
+    </header>
+
+    <section>
+      <h2>Spaced repetition</h2>
+      <label for="ladder">Global interval ladder (days)</label>
+      <input id="ladder" placeholder="1, 3, 7, 14, 30" autocomplete="off">
+      <p class="hint">Comma-separated day counts. Individual problems can override this with their own ladder.</p>
+    </section>
+
+    <section>
+      <h2>Contests</h2>
+      <div class="check-row">
+        <label class="check"><input type="checkbox" id="pfCodeforces"> Sync Codeforces contests</label>
+        <label class="check"><input type="checkbox" id="pfLeetcode"> Sync LeetCode contests</label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Notifications</h2>
+      <div class="row2">
+        <div>
+          <label for="animeLead">Anime lead time (minutes before airing)</label>
+          <input id="animeLead" type="number" min="1" max="720">
+        </div>
+        <div>
+          <label for="contestLeads">Contest lead times (minutes, comma-separated)</label>
+          <input id="contestLeads" placeholder="1440, 30" autocomplete="off">
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="remindAll"> Remind me for ALL contests (not just starred)</label>
+    </section>
+
+    <section>
+      <h2>Daily digest</h2>
+      <label class="check"><input type="checkbox" id="digestEnabled"> Enable the morning digest</label>
+      <div class="row2">
+        <div>
+          <label for="digestTime">Digest time</label>
+          <input id="digestTime" type="time">
+        </div>
+        <div>
+          <label for="eveningTime">Evening "tomorrow preview" time</label>
+          <input id="eveningTime" type="time">
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="eveningEnabled"> Also send an evening tomorrow-preview</label>
+      <label>Sections to include</label>
+      <div class="check-row" id="digestSections">
+        <label class="check"><input type="checkbox" value="problems"> Problems</label>
+        <label class="check"><input type="checkbox" value="anime"> Anime</label>
+        <label class="check"><input type="checkbox" value="contests"> Contests</label>
+        <label class="check"><input type="checkbox" value="habits"> Habits</label>
+        <label class="check"><input type="checkbox" value="tasks"> Tasks</label>
+      </div>
+      <p class="hint">If Chrome is closed at digest time, the digest is sent the next time Chrome starts — never skipped, never twice.</p>
+    </section>
+
+    <section>
+      <h2>Import / export</h2>
+      <div class="check-row">
+        <button class="btn" id="exportBtn" type="button">Export JSON</button>
+        <button class="btn" id="importBtn" type="button">Import JSON…</button>
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
+      </div>
+      <p class="hint">Export contains settings and all items. Import replaces current data (invalid items are skipped and reported).</p>
+      <div id="importReport" class="msg" role="status"></div>
+    </section>
+
+    <section>
+      <h2>Items (<span id="itemCount">0</span>)</h2>
+      <div id="items"></div>
+    </section>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>
