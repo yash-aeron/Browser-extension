@@ -17,11 +17,19 @@ Reminder types — all stored as one generic model with a `type` field:
 - **Daily digest** — morning notification + view summarizing the day, with a
   tomorrow preview, an overdue section, and an optional evening preview
 
+## Screenshots
+
+| Today Popup | Daily Digest |
+| --- | --- |
+| ![Remindr popup view](docs/screenshots/popup.png) | ![Remindr daily digest view](docs/screenshots/digest.png) |
+
+![Remindr options page](docs/screenshots/options.png)
+
 ## Setup (load unpacked)
 
 1. Open `chrome://extensions`.
 2. Toggle **Developer mode** (top right).
-3. Click **Load unpacked** and select this folder (`Coding-extension`).
+3. Click **Load unpacked** and select this folder (`Browser-extension`).
 4. Pin "Remindr" from the puzzle-piece menu so the badge is visible.
 
 After editing files, hit ↻ on the extension card (and reopen the popup).

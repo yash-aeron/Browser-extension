@@ -75,7 +75,7 @@ function section(label, iconName, entries, accent, extraClass = '') {
     { class: `section ${extraClass}`.trim(), style: `--type: ${accent}` },
     el(
       'div',
-      { class: `section-head${extraClass}` },
+      { class: `section-head ${extraClass}`.trim() },
       icon(iconName),
       el('span', { text: label }),
       el('span', { class: 'count', text: String(entries.length) }),
