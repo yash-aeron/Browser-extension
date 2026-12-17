@@ -34,11 +34,15 @@ const FIELDS = {
   [K.cache]: 'cache',
 };
 
-const DEFAULT_STATE = { fired: {}, lastDigestDate: null, lastEveningDigestDate: null };
+const DEFAULT_STATE = { fired: {}, lastDigestDate: null, lastEveningDigestDate: null, solvedSync: {} };
 const DEFAULT_CACHE = {
   anilist: { fetchedAt: 0, ok: true, error: null },
   codeforces: { fetchedAt: 0, ok: true, error: null },
   leetcode: { fetchedAt: 0, ok: true, error: null },
+  // solved-problem auto-import (modules/solved-sync.js)
+  leetcodeSolved: { fetchedAt: 0, ok: true, error: null },
+  codeforcesSolved: { fetchedAt: 0, ok: true, error: null },
+  gfgSolved: { fetchedAt: 0, ok: true, error: null },
 };
 
 let snap = null;

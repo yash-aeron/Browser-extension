@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "remindr-preview",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/preview-server.mjs"],
+      "port": 8123
+    }
+  ]
+}

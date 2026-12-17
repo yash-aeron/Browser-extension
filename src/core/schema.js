@@ -25,6 +25,9 @@ export const DEFAULT_SETTINGS = {
     sections: { problems: true, anime: true, contests: true, habits: true, tasks: true },
     evening: { enabled: false, time: '20:00' },
   },
+  // Usernames whose accepted solves are auto-imported as practice problems
+  // ('' = off). See core/auto-import.js and modules/solved-sync.js.
+  autoImport: { leetcode: '', codeforces: '', gfg: '' },
 };
 
 /** Fill any missing settings (nested) with defaults. */
@@ -45,6 +48,7 @@ export function normalizeSettings(partial = {}) {
       sections: { ...d.digest.sections, ...(p.digest?.sections || {}) },
       evening: { ...d.digest.evening, ...(p.digest?.evening || {}) },
     },
+    autoImport: { ...d.autoImport, ...(p.autoImport || {}) },
   };
 }
 

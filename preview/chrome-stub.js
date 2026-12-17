@@ -162,6 +162,7 @@
     'https://graphql.anilist.co': 'http://127.0.0.1:8123/proxy/anilist',
     'https://codeforces.com': 'http://127.0.0.1:8123/proxy/codeforces',
     'https://leetcode.com': 'http://127.0.0.1:8123/proxy/leetcode',
+    'https://practiceapi.geeksforgeeks.org': 'http://127.0.0.1:8123/proxy/gfg',
   };
   window.fetch = (input, init) => {
     const url = typeof input === 'string' ? input : input?.url || '';

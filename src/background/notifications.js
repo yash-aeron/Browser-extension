@@ -5,7 +5,7 @@ import * as store from '../storage/storage.js';
 import * as problems from '../modules/problems.js';
 import * as tasks from '../modules/tasks.js';
 import * as habits from '../modules/habits.js';
-import { SNOOZE_DURATION_MS } from '../core/notify.js';
+import { SNOOZE_DURATION_MS, notificationId, parseNotificationId } from '../core/notify.js';
 
 const ICON = 'icons/icon128.png';
 export const CONTEXT_MENU_ID = 'remindr:add-problem';
@@ -21,8 +21,8 @@ function buttonsFor(type) {
   return [{ title: 'Done ✓' }, { title: 'Snooze 1h' }];
 }
 
-function createNotification(entry) {
-  const id = `remindr:${entry.key}`;
+export function createNotification(entry) {
+  const id = notificationId(entry);
   return new Promise((resolve) => {
     chrome.notifications.create(
       id,
@@ -44,24 +44,29 @@ function createNotification(entry) {
 
 /**
  * Handle a click on a notification body (buttonIndex -1) or one of its
- * buttons. Notification ids look like `remindr:<key>` where the key embeds
- * the item id as its 2nd colon-separated segment.
+ * buttons. Ids come from core/notify.js notificationId():
+ * `remindr:<type>:<itemId>:<key>` (digests, morning and evening, have type
+ * 'digest' and no item id).
  */
 export async function handleNotificationClick(id, buttonIndex = -1) {
-  const parts = String(id).split(':');
-  if (parts[0] !== 'remindr') return;
+  const parsed = parseNotificationId(id);
+  if (!parsed) return;
 
   await store.init();
 
-  if (parts[1] === 'digest') {
+  if (parsed.type === 'digest') {
     chrome.tabs.create({ url: chrome.runtime.getURL('src/ui/digest/digest.html') });
     chrome.notifications.clear(id, () => void chrome.runtime.lastError);
     return;
   }
 
-  const itemId = parts[2];
-  const item = store.findItem(itemId);
-  if (!item) return;
+  const itemId = parsed.itemId;
+  const item = itemId ? store.findItem(itemId) : null;
+  if (!item) {
+    // Item was deleted since the notification fired: just dismiss it.
+    chrome.notifications.clear(id, () => void chrome.runtime.lastError);
+    return;
+  }
 
   if (item.type === 'contest' || item.type === 'anime') {
     // Single Open button (or body click).

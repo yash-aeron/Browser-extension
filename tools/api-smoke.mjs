@@ -3,7 +3,9 @@
 // (Node has no CORS, mirroring the extension's host_permissions situation.)
 import { searchAnime, fetchNextAiring, fetchNextAiringBatch } from '../src/api/anilist.js';
 import { fetchCodeforcesContests } from '../src/api/codeforces.js';
-import { fetchLeetcodeContests } from '../src/api/leetcode.js';
+import { fetchLeetcodeContests, fetchLeetcodeSolved, fetchLeetcodeDifficulties } from '../src/api/leetcode.js';
+import { fetchCodeforcesSolved } from '../src/api/codeforces.js';
+import { fetchGfgSolved } from '../src/api/gfg.js';
 
 let pass = 0;
 let fail = 0;
@@ -47,6 +49,38 @@ check('fetchLeetcodeContests ok', lc.ok, lc.ok ? `${lc.contests.length} upcoming
 if (lc.ok && lc.contests.length) {
   check('lc contest shape', lc.contests.every((c) => /weekly|biweekly/i.test(c.title) && c.startAt > Date.now() && c.url.includes('leetcode.com/contest/')),
     `first: ${lc.contests[0].title} at ${new Date(lc.contests[0].startAt).toISOString()}`);
+}
+
+// ---- solved-problem auto-import ----
+// Public handles to read; override with env vars. GfG has no well-known
+// public account, so it only runs when SMOKE_GFG_USER is set.
+const CF_USER = process.env.SMOKE_CF_USER || 'tourist';
+const LC_USER = process.env.SMOKE_LC_USER || 'lee215';
+const GFG_USER = process.env.SMOKE_GFG_USER || '';
+const BOGUS = 'no-such-user-remindr-zz9';
+const solveShape = (s) => s.title && /^https:\/\//.test(s.url) && Number.isFinite(s.solvedAt) && s.solvedAt > 0;
+
+console.log('Solved auto-import adapters:');
+const cfSolved = await fetchCodeforcesSolved(CF_USER);
+check(`fetchCodeforcesSolved(${CF_USER})`, cfSolved.ok && cfSolved.solves.every(solveShape),
+  cfSolved.ok ? `${cfSolved.solves.length} accepted in last 100, newest: ${cfSolved.solves[0]?.title}` : cfSolved.error);
+const cfBad = await fetchCodeforcesSolved(BOGUS);
+check('fetchCodeforcesSolved(bogus) fails cleanly', !cfBad.ok, cfBad.error);
+
+const lcSolved = await fetchLeetcodeSolved(LC_USER);
+check(`fetchLeetcodeSolved(${LC_USER})`, lcSolved.ok && lcSolved.solves.every(solveShape),
+  lcSolved.ok ? `${lcSolved.solves.length} recent, newest: ${lcSolved.solves[0]?.title}` : lcSolved.error);
+const lcBad = await fetchLeetcodeSolved(BOGUS);
+check('fetchLeetcodeSolved(bogus) fails cleanly', !lcBad.ok, lcBad.error);
+const diffs = await fetchLeetcodeDifficulties(['two-sum', 'median-of-two-sorted-arrays']);
+check('fetchLeetcodeDifficulties', diffs['two-sum'] === 'easy' && diffs['median-of-two-sorted-arrays'] === 'hard', JSON.stringify(diffs));
+
+const gfgBad = await fetchGfgSolved(BOGUS);
+check('fetchGfgSolved(bogus) fails cleanly', !gfgBad.ok, gfgBad.error);
+if (GFG_USER) {
+  const gfg = await fetchGfgSolved(GFG_USER);
+  check(`fetchGfgSolved(${GFG_USER})`, gfg.ok && gfg.solves.every(solveShape),
+    gfg.ok ? `${gfg.solves.length} solved, e.g. ${gfg.solves[0]?.title} (${gfg.solves[0]?.difficulty})` : gfg.error);
 }
 
 console.log(`\napi smoke: ${pass} passed, ${fail} failed`);

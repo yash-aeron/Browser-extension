@@ -11,17 +11,20 @@ import { systemTz } from '../core/time.js';
 import { createNotification } from './notifications.js';
 import { refreshAiringSchedules } from '../modules/anime.js';
 import { refreshContests } from '../modules/contests.js';
+import { syncSolved, syncIsStale } from '../modules/solved-sync.js';
 
 export const ALARMS = {
   TICK: 'remindr:tick',
   REFRESH_ANILIST: 'remindr:refresh-anilist',
   REFRESH_CONTESTS: 'remindr:refresh-contests',
+  SYNC_SOLVED: 'remindr:sync-solved',
 };
 
 const PERIODS = {
   [ALARMS.TICK]: 1, // 1-minute granularity is the finest chrome.alarms allows
   [ALARMS.REFRESH_ANILIST]: 360,
   [ALARMS.REFRESH_CONTESTS]: 360,
+  [ALARMS.SYNC_SOLVED]: 30, // solved-problem auto-import
 };
 
 export async function ensureAlarms() {
@@ -31,7 +34,7 @@ export async function ensureAlarms() {
   }
 }
 
-/** Runs every minute: badge, due notifications; digest check comes with stage f. */
+/** Runs every minute: badge, then due notifications (reminders and digests). */
 export async function handleTick(nowMs = Date.now()) {
   const snap = store.getSnapshot();
   await updateBadge(snap, nowMs);
@@ -74,9 +77,11 @@ export async function fireDueNotifications(snap, nowMs = Date.now()) {
 export async function handleRefresh(alarmName) {
   if (alarmName === ALARMS.REFRESH_ANILIST) await refreshAiringSchedules();
   if (alarmName === ALARMS.REFRESH_CONTESTS) await refreshContests();
+  if (alarmName === ALARMS.SYNC_SOLVED) await syncSolved();
 }
 
 const REFRESH_TTL_MS = 6 * 3_600_000;
+const SOLVED_SYNC_TTL_MS = 30 * 60_000;
 
 /**
  * Startup catch-up: if a source has watched items but hasn't been refreshed
@@ -96,5 +101,8 @@ export async function refreshStaleSources(nowMs = Date.now()) {
       nowMs - (snap.cache.leetcode?.fetchedAt || 0) > REFRESH_TTL_MS)
   ) {
     await refreshContests(nowMs);
+  }
+  if (syncIsStale(store.getSnapshot(), nowMs, SOLVED_SYNC_TTL_MS)) {
+    await syncSolved(nowMs);
   }
 }

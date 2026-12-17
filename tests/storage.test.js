@@ -53,7 +53,7 @@ describe('storage module', () => {
     const snap = await store.init();
     expect(snap.settings.globalLadder).toEqual([1, 3, 7, 14, 30]);
     expect(snap.items).toEqual([]);
-    expect(snap.state).toEqual({ fired: {}, lastDigestDate: null, lastEveningDigestDate: null });
+    expect(snap.state).toEqual({ fired: {}, lastDigestDate: null, lastEveningDigestDate: null, solvedSync: {} });
     expect(snap.cache.anilist).toEqual({ fetchedAt: 0, ok: true, error: null });
   });
 

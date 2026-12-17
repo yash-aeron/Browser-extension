@@ -23,6 +23,32 @@
     </section>
 
     <section>
+      <h2>Auto-import solved problems</h2>
+      <p class="hint">Enter your public usernames (or paste your profile link). Every 30 minutes Remindr reads your accepted submissions and adds new problems to your review ladder. Re-solving a problem that is due counts as a review.</p>
+      <div class="row3">
+        <div>
+          <label for="handleLeetcode">LeetCode username</label>
+          <input id="handleLeetcode" data-platform="leetcode" autocomplete="off" spellcheck="false" placeholder="e.g. alice">
+          <div class="msg sync-status" id="statusLeetcode" role="status"></div>
+        </div>
+        <div>
+          <label for="handleCodeforces">Codeforces handle</label>
+          <input id="handleCodeforces" data-platform="codeforces" autocomplete="off" spellcheck="false" placeholder="e.g. tourist">
+          <div class="msg sync-status" id="statusCodeforces" role="status"></div>
+        </div>
+        <div>
+          <label for="handleGfg">GeeksforGeeks username</label>
+          <input id="handleGfg" data-platform="gfg" autocomplete="off" spellcheck="false" placeholder="e.g. bob123">
+          <div class="msg sync-status" id="statusGfg" role="status"></div>
+        </div>
+      </div>
+      <div class="check-row">
+        <button class="btn" id="syncNow" type="button">Sync now</button>
+      </div>
+      <p class="hint">The first sync for a username imports your recent solves (up to 50 per platform; LeetCode only exposes your last 20), with first reviews spread 5 per day so they don't all fall due at once. LeetCode and GeeksforGeeks use unofficial APIs and may break without notice.</p>
+    </section>
+
+    <section>
       <h2>Contests</h2>
       <div class="check-row">
         <label class="check"><input type="checkbox" id="pfCodeforces"> Sync Codeforces contests</label>

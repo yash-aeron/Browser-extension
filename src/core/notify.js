@@ -210,3 +210,27 @@ export function pruneFired(fired, nowMs, maxAgeMs = 30 * 86_400_000) {
 }
 
 export const SNOOZE_DURATION_MS = SNOOZE_DEFAULT_MS;
+
+/**
+ * chrome.notifications id for an entry: `remindr:<type>:<itemId>:<key>`.
+ * The type and item id are carried explicitly because dedup keys don't
+ * always embed the item id (anime keys use anilistId, contest keys use
+ * platform + externalId, digests have no item). The item id is
+ * URI-encoded so a ':' inside an (imported) id can't shift the fields.
+ */
+export function notificationId(entry) {
+  return `remindr:${entry.type}:${encodeURIComponent(entry.itemId ?? '')}:${entry.key}`;
+}
+
+/** Inverse of notificationId → { type, itemId, key }, or null if not ours. */
+export function parseNotificationId(id) {
+  const parts = String(id).split(':');
+  if (parts[0] !== 'remindr' || parts.length < 3) return null;
+  let itemId;
+  try {
+    itemId = decodeURIComponent(parts[2]);
+  } catch {
+    return null;
+  }
+  return { type: parts[1], itemId: itemId || null, key: parts.slice(3).join(':') };
+}

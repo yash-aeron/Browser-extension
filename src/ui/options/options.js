@@ -3,6 +3,9 @@ import { normalizeSettings, validateItem, ITEM_TYPES } from '../../core/schema.j
 import { parseLadderInput } from '../../modules/problems.js';
 import { formatDateTimeMs } from '../../core/time.js';
 import { scheduleLabel } from '../../core/habits.js';
+import { normalizeHandle, SOLVED_PLATFORMS } from '../../core/auto-import.js';
+import { syncSolved, cacheKeyFor } from '../../modules/solved-sync.js';
+import { lastUpdatedLabel } from '../../api/cache.js';
 import { el } from '../shared/dom.js';
 
 const saved = document.getElementById('saved');
@@ -34,7 +37,17 @@ function saveSettings() {
     digestSections[box.value] = box.checked;
   }
 
+  const before = store.getSnapshot().settings.autoImport || {};
+  const autoImport = {};
+  for (const platform of SOLVED_PLATFORMS) {
+    const input = handleInput(platform);
+    autoImport[platform] = normalizeHandle(platform, input.value);
+    input.value = autoImport[platform]; // show the extracted handle if a URL was pasted
+  }
+  const changedHandles = SOLVED_PLATFORMS.filter((p) => autoImport[p] && autoImport[p] !== (before[p] || ''));
+
   const patch = {
+    autoImport,
     globalLadder: ladder || [],
     platforms: {
       codeforces: document.getElementById('pfCodeforces').checked,
@@ -61,6 +74,9 @@ function saveSettings() {
     .then(() => {
       flashSaved();
       renderItems(); // ladder changes affect problem stage display
+      renderSyncStatus();
+      // A new or changed username syncs right away (first sync imports history).
+      for (const platform of changedHandles) void runSync(platform);
     })
     .catch((err) => (saved.textContent = `Save failed: ${err.message}`));
 }
@@ -80,10 +96,57 @@ function bindSettingsForm() {
   for (const box of document.querySelectorAll('#digestSections input')) {
     box.checked = !!s.digest.sections[box.value];
   }
+  for (const platform of SOLVED_PLATFORMS) handleInput(platform).value = s.autoImport?.[platform] || '';
   for (const input of document.querySelectorAll('section input, section select')) {
     input.addEventListener('change', queueSettingsSave);
   }
 }
+
+// ---- solved-problem auto-import ----
+const handleInput = (platform) => document.querySelector(`input[data-platform="${platform}"]`);
+const statusEl = (platform) => handleInput(platform).parentElement.querySelector('.sync-status');
+const lastResults = {}; // platform → result of the last sync run from this page
+
+function renderSyncStatus() {
+  const snap = store.getSnapshot();
+  for (const platform of SOLVED_PLATFORMS) {
+    const node = statusEl(platform);
+    const handle = snap.settings.autoImport?.[platform];
+    node.classList.remove('err');
+    if (!handle) {
+      node.textContent = 'off';
+      continue;
+    }
+    const info = snap.cache[cacheKeyFor(platform)] || {};
+    if (info.fetchedAt && !info.ok) {
+      node.textContent = `⚠ ${info.error || 'sync failed'}`;
+      node.classList.add('err');
+      continue;
+    }
+    const r = lastResults[platform];
+    const counts = r?.ok ? ` · +${r.added} added, ${r.reviewed} reviewed` : '';
+    node.textContent = info.fetchedAt ? `synced ${lastUpdatedLabel(info.fetchedAt).replace(/^updated /, '')}${counts}` : 'not synced yet';
+  }
+}
+
+async function runSync(platform) {
+  const button = document.getElementById('syncNow');
+  button.disabled = true;
+  for (const p of platform ? [platform] : SOLVED_PLATFORMS) {
+    if (store.getSnapshot().settings.autoImport?.[p]) statusEl(p).textContent = 'syncing…';
+  }
+  try {
+    Object.assign(lastResults, await syncSolved(Date.now(), platform ? { only: platform } : {}));
+  } catch (err) {
+    console.error('[remindr] sync failed:', err);
+  } finally {
+    button.disabled = false;
+    renderSyncStatus();
+    renderItems();
+  }
+}
+
+document.getElementById('syncNow').addEventListener('click', () => void runSync());
 
 // ---- items management ----
 const itemsRoot = document.getElementById('items');
@@ -267,3 +330,4 @@ document.getElementById('importFile').addEventListener('change', async (e) => {
 // ---- boot ----
 bindSettingsForm();
 renderItems();
+renderSyncStatus();

@@ -28,6 +28,7 @@ const PROXY_TARGETS = {
   anilist: 'https://graphql.anilist.co',
   codeforces: 'https://codeforces.com',
   leetcode: 'https://leetcode.com',
+  gfg: 'https://practiceapi.geeksforgeeks.org',
 };
 
 async function handleProxy(req, res, url) {

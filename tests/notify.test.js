@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { notificationsToFire, pruneFired } from '../src/core/notify.js';
+import { notificationsToFire, pruneFired, notificationId, parseNotificationId } from '../src/core/notify.js';
 
 const UTC = 'UTC';
 const DAY = 86_400_000;
@@ -80,5 +80,51 @@ describe('pruneFired', () => {
     pruneFired(fired, NOW);
     expect(fired).toEqual({ k: NOW });
     expect(pruneFired(null, NOW)).toEqual({});
+  });
+});
+
+describe('notificationId / parseNotificationId', () => {
+  const roundTrip = (entry) => parseNotificationId(notificationId(entry));
+
+  it('recovers the item id for keys that do not embed it (anime, contest)', () => {
+    const anime = { key: 'anime:21:5:10', itemId: 'a-uuid', type: 'anime' };
+    expect(roundTrip(anime)).toEqual({ type: 'anime', itemId: 'a-uuid', key: 'anime:21:5:10' });
+
+    const contest = { key: 'contest:codeforces:1900:30', itemId: 'c-uuid', type: 'contest' };
+    expect(roundTrip(contest)).toEqual({ type: 'contest', itemId: 'c-uuid', key: 'contest:codeforces:1900:30' });
+  });
+
+  it('marks both morning and evening digests as type digest with no item', () => {
+    expect(roundTrip({ key: 'digest:2026-10-24', type: 'digest' })).toEqual({
+      type: 'digest',
+      itemId: null,
+      key: 'digest:2026-10-24',
+    });
+    expect(roundTrip({ key: 'digest-eve:2026-10-24', type: 'digest' }).type).toBe('digest');
+  });
+
+  it('survives item ids containing colons', () => {
+    const entry = { key: 'task:weird:id:123', itemId: 'weird:id', type: 'task' };
+    expect(roundTrip(entry).itemId).toBe('weird:id');
+  });
+
+  it('round-trips every entry notificationsToFire produces', () => {
+    const items = [
+      problem(),
+      { id: 'an1', type: 'anime', title: 'Show', anilistId: 21, nextEpisode: 5, nextAiringAt: NOW + 5 * 60_000, notifyLeadMinutes: 10 },
+      { id: 'co1', type: 'contest', title: 'Round', platform: 'codeforces', externalId: '1900', startAt: NOW + 20 * 60_000, durationSeconds: 7200, starred: true },
+    ];
+    const settings = { notifications: { contestLeadMinutes: [30] } };
+    const entries = notificationsToFire(items, settings, NOW, UTC);
+    expect(entries.map((e) => e.type).sort()).toEqual(['anime', 'contest', 'problem']);
+    for (const e of entries) {
+      expect(roundTrip(e)).toEqual({ type: e.type, itemId: e.itemId, key: e.key });
+    }
+  });
+
+  it('rejects ids that are not ours', () => {
+    expect(parseNotificationId('other:problem:x:y')).toBeNull();
+    expect(parseNotificationId('remindr')).toBeNull();
+    expect(parseNotificationId('remindr:task:%E0%A4%A:k')).toBeNull(); // malformed encoding
   });
 });

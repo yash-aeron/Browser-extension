@@ -14,7 +14,8 @@
   "host_permissions": [
     "https://graphql.anilist.co/*",
     "https://codeforces.com/*",
-    "https://leetcode.com/*"
+    "https://leetcode.com/*",
+    "https://practiceapi.geeksforgeeks.org/*"
   ],
   "background": {
     "service_worker": "src/background/service-worker.js",

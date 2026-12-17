@@ -19,7 +19,11 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   try {
     await store.init();
     if (alarm.name === ALARMS.TICK) await handleTick();
-    else if (alarm.name === ALARMS.REFRESH_ANILIST || alarm.name === ALARMS.REFRESH_CONTESTS) {
+    else if (
+      alarm.name === ALARMS.REFRESH_ANILIST ||
+      alarm.name === ALARMS.REFRESH_CONTESTS ||
+      alarm.name === ALARMS.SYNC_SOLVED
+    ) {
       await handleRefresh(alarm.name);
     }
   } catch (err) {

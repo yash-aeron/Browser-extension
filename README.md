@@ -7,6 +7,11 @@ Reminder types — all stored as one generic model with a `type` field:
 
 - **Practice problems** — spaced repetition with an editable interval ladder
   (Reviewed advances a rung, Struggled steps back, Easy skips one)
+- **Auto-import of solved problems** — enter your LeetCode / Codeforces /
+  GeeksforGeeks usernames in Options; every 30 min accepted solves are added
+  to the ladder automatically, and re-solving a problem that is due counts
+  as a review. The first sync imports recent history (≤ 50 per platform),
+  first reviews spread 5/day
 - **Anime airing** — AniList watchlist, next episode in your local timezone,
   notification at a configurable lead time
 - **Coding contests** — Codeforces (official API) + LeetCode (unofficial,
@@ -40,7 +45,8 @@ After editing files, hit ↻ on the extension card (and reopen the popup).
 npm install   # once — pulls Vitest (dev-only; the extension never needs it)
 npm test      # run the unit tests (pure core modules, storage module)
 npm run icons # regenerate icons/ (dev-only, needs Node)
-node tools/api-smoke.mjs   # live smoke test of the AniList/Codeforces/LeetCode adapters
+node tools/api-smoke.mjs   # live smoke test of the AniList/Codeforces/LeetCode/GfG adapters
+                           # (SMOKE_CF_USER / SMOKE_LC_USER / SMOKE_GFG_USER pick the handles)
 ```
 
 ### Preview outside Chrome (dev-only)
@@ -68,9 +74,10 @@ src/
 │  ├─ due.js        "what is due today / on day X", task states
 │  ├─ habits.js     schedule + streak math
 │  ├─ notify.js     "which notifications should fire right now"
+│  ├─ auto-import.js  solved-problem import planner (add / review / cursor)
 │  └─ digest.js     digest builder (summary, sections, tomorrow, overdue)
 ├─ storage/storage.js   the ONLY module that touches chrome.storage
-├─ api/             HTTP adapters (AniList, Codeforces, LeetCode) + fetch helper
+├─ api/             HTTP adapters (AniList, Codeforces, LeetCode, GfG) + fetch helper
 ├─ modules/         per-type behavior: pure core ⇄ storage ⇄ api
 ├─ background/      service worker, alarms, notification glue
 └─ ui/              popup (Today/Digest), quick-add, digest page, options
@@ -104,7 +111,8 @@ Design principles:
 
 `remindr.settings` (sync): global ladder, platform toggles, notification
 settings (anime lead, contest leads, remind-all), digest settings (enabled,
-time, sections, evening preview).
+time, sections, evening preview), `autoImport` usernames
+(`{leetcode, codeforces, gfg}`, `''` = off).
 
 `remindr.items` (local): one array of items sharing the base
 `{ id, type, title, createdAt, updatedAt, archived }`, discriminated by
@@ -119,10 +127,12 @@ time, sections, evening preview).
 | `task` | notes, dueAt, hasTime (false → all-day, runs to end of day), done, doneAt, snoozedUntil |
 
 `remindr.state` (local): `fired` ledger (notification dedup keys),
-`lastDigestDate`, `lastEveningDigestDate`.
+`lastDigestDate`, `lastEveningDigestDate`, `solvedSync`
+(`{<platform>: {handle, cursor}}` — newest solve already imported; a changed
+handle restarts with a history import).
 
-`remindr.cache` (local): per-source `{ fetchedAt, ok, error }` for freshness
-labels — responses themselves are not cached, they are merged into items.
+`remindr.cache` (local): per-source `{ fetchedAt, ok, error }` (including
+`leetcodeSolved`, `codeforcesSolved`, `gfgSolved`) for freshness labels — responses themselves are not cached, they are merged into items.
 
 ## How to add a new reminder type
 
@@ -138,7 +148,9 @@ The generic model means no schema surgery. For a hypothetical `book` type:
 3. **Notifications** — in `src/core/notify.js`, push an entry
    `{ key: 'book:<id>:<qualifier>', itemId, type, title, message }` when it
    should fire. The key must be stable across ticks (dedup) but change when
-   re-notifying (include a date key or counter). Pick buttons in
+   re-notifying (include a date key or counter). Always set `itemId` and
+   `type`: the notification id (`notificationId()`) carries them, so click
+   handling never has to parse the key. Pick buttons in
    `background/notifications.js` `buttonsFor()` and wire their action in
    `handleNotificationClick`.
 4. **Digest** — add a row to `SECTION_META` in `src/core/digest.js`
@@ -159,16 +171,23 @@ type up automatically because everything reads the same items array.
 | Permission | Why |
 |---|---|
 | `storage` | items (`local`), settings (`sync`), scheduler state, cache metadata |
-| `alarms` | the 1-minute tick, 6-hour API refreshes, digest times |
+| `alarms` | the 1-minute tick, 6-hour API refreshes, 30-minute solved-problem sync |
 | `notifications` | reminders with Done / Snooze buttons, digest notification |
 | `contextMenus` | "Add this page as a practice problem" right-click item |
 | `activeTab` | read the current tab's title+URL when that menu item is clicked (granted by the click itself — no `tabs` permission) |
-| host: `graphql.anilist.co`, `codeforces.com`, `leetcode.com` | exactly the three APIs fetched; nothing else |
+| host: `graphql.anilist.co`, `codeforces.com`, `leetcode.com`, `practiceapi.geeksforgeeks.org` | exactly the APIs fetched; nothing else |
 
 No scripting, no browsing history, no remote code — all logic is local.
 
 ## Known limitations
 
+- Solved-problem auto-import reads PUBLIC profile data by username — no
+  login, no cookies. LeetCode only exposes the last 20 accepted solves, so
+  more than 20 solves between two syncs (30 min) can be missed. LeetCode and
+  GfG endpoints are unofficial and may break; the options page shows the
+  error per platform. GfG times are assumed to be IST, and GfG reports one
+  time per problem, so re-solving an old GfG problem may not register as a
+  review. Problems from other sites still use + Add or the right-click menu.
 - LeetCode contest sync is unofficial and best-effort; if it breaks, manual
   contest add still works and the UI shows the sync error.
 - Two contexts mutating items within the same few milliseconds could
