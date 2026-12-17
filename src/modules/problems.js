@@ -4,11 +4,13 @@
 import { createProblem } from '../core/schema.js';
 import { nextReview } from '../core/spaced-repetition.js';
 import * as store from '../storage/storage.js';
+import { snoozeDurationMs } from '../core/notify.js';
 
 const PLATFORM_PATTERNS = [
   [/leetcode\.com/i, 'leetcode'],
   [/codeforces\.com/i, 'codeforces'],
   [/atcoder\.jp/i, 'atcoder'],
+  [/geeksforgeeks\.org/i, 'gfg'],
 ];
 
 export function detectPlatform(url) {
@@ -42,12 +44,18 @@ export async function addProblem(input) {
  * Returns the updated item (clone) or null if it vanished.
  */
 export async function gradeProblem(id, grade) {
-  const item = store.findItem(id);
-  if (!item || item.type !== 'problem') return null;
-  const patch = nextReview(item, grade, Date.now(), store.getSnapshot().settings.globalLadder);
-  return store.updateItem(id, patch);
+  if (!['reviewed', 'struggled', 'easy'].includes(grade)) throw new Error(`unknown grade: ${grade}`);
+  // Computed from the item as stored right now (not a possibly stale
+  // snapshot), so a grade from the popup and one from a notification can't
+  // both apply to the same old stage.
+  const nowMs = Date.now();
+  const globalLadder = store.getSnapshot().settings.globalLadder;
+  return store.updateItemWith(id, (item) =>
+    item.type === 'problem' ? nextReview(item, grade, nowMs, globalLadder) : null,
+  );
 }
 
-export async function snoozeProblem(id, durationMs = 3_600_000) {
+/** Snooze for `durationMs`, or the user's snooze length from settings. */
+export async function snoozeProblem(id, durationMs = snoozeDurationMs(store.getSnapshot().settings)) {
   return store.updateItem(id, { snoozedUntil: Date.now() + durationMs });
 }

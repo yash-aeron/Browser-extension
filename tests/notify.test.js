@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { notificationsToFire, pruneFired, notificationId, parseNotificationId } from '../src/core/notify.js';
+import {
+  notificationsToFire,
+  pruneFired,
+  notificationId,
+  parseNotificationId,
+  snoozeMinutes,
+  snoozeDurationMs,
+  snoozeLabel,
+} from '../src/core/notify.js';
 
 const UTC = 'UTC';
 const DAY = 86_400_000;
@@ -60,8 +68,42 @@ describe('notificationsToFire — problems', () => {
     expect(a[0].key).not.toBe(b[0].key);
   });
 
+  it('a snooze that lapsed on an earlier day no longer mutes the daily reminder', () => {
+    // Snoozed yesterday, never reviewed, still due: today gets the normal
+    // daily key (the old snooze key is already in the fired ledger).
+    const yesterday = NOW - DAY;
+    const [entry] = fire([problem({ snoozedUntil: yesterday, dueAt: Date.UTC(2026, 9, 23, 9) })]);
+    expect(entry.key).toBe('problem:p1:2026-10-24');
+    expect(entry.message).toBe('Review due 1d overdue');
+  });
+
+  it('a snooze that crosses midnight still fires its own lapse key on the new day', () => {
+    const lapsedThisMorning = Date.UTC(2026, 9, 24, 0, 30);
+    const [entry] = fire([problem({ snoozedUntil: lapsedThisMorning })]);
+    expect(entry.key).toBe(`problem:p1:snooze:${lapsedThisMorning}`);
+  });
+
   it('handles an empty list', () => {
     expect(fire([])).toEqual([]);
+  });
+});
+
+describe('snooze length setting', () => {
+  const s = (snoozeMinutes) => ({ notifications: { snoozeMinutes } });
+  it('defaults to 60 minutes and clamps to 5 min – 24 h', () => {
+    expect(snoozeMinutes({})).toBe(60);
+    expect(snoozeMinutes(s('abc'))).toBe(60);
+    expect(snoozeMinutes(s(0))).toBe(60);
+    expect(snoozeMinutes(s(2))).toBe(5);
+    expect(snoozeMinutes(s('90'))).toBe(90);
+    expect(snoozeMinutes(s(99999))).toBe(1440);
+    expect(snoozeDurationMs(s(15))).toBe(15 * 60_000);
+  });
+  it('labels the button compactly', () => {
+    expect(snoozeLabel({})).toBe('1h');
+    expect(snoozeLabel(s(15))).toBe('15m');
+    expect(snoozeLabel(s(90))).toBe('1h 30m');
+    expect(snoozeLabel(s(1440))).toBe('24h');
   });
 });
 

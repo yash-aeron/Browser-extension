@@ -14,7 +14,12 @@ describe('nextReview', () => {
       dueAt: NOW + 3 * DAY,
       lastReviewedAt: NOW,
       reviewCount: 1,
+      snoozedUntil: null,
     });
+  });
+
+  it('a review clears any snooze', () => {
+    expect(nextReview(item({ snoozedUntil: NOW - 1 }), 'reviewed', NOW, LADDER).snoozedUntil).toBeNull();
   });
 
   it('struggled steps back one rung, floored at 0', () => {

@@ -136,6 +136,63 @@ describe('storage module', () => {
     expect(store.getSnapshot().items).toHaveLength(1);
   });
 
+  it('a context with a stale snapshot does not overwrite another context\'s write', async () => {
+    const popup = await freshStorage();
+    await popup.init();
+    const worker = await freshStorage(); // second context, same storage
+    await worker.init();
+
+    await worker.addItem({ id: 'from-worker' });
+    // No onChanged delivered to the popup yet: its snapshot is stale.
+    await popup.addItem({ id: 'from-popup' });
+
+    expect(fake.read('local', 'remindr.items').map((i) => i.id)).toEqual(['from-worker', 'from-popup']);
+  });
+
+  it('serializes mutations across contexts through the shared Web Lock', async () => {
+    // Minimal navigator.locks: one exclusive queue per lock name.
+    const queues = new Map();
+    let requests = 0;
+    vi.stubGlobal('navigator', {
+      locks: {
+        request(name, fn) {
+          requests++;
+          const prev = queues.get(name) || Promise.resolve();
+          const next = prev.then(() => fn());
+          queues.set(name, next.catch(() => {}));
+          return next;
+        },
+      },
+    });
+    try {
+      const a = await freshStorage();
+      await a.init();
+      const b = await freshStorage();
+      await b.init();
+      // Concurrent writes from two contexts: without the lock both would read
+      // [] and the second write would drop the first item.
+      await Promise.all([a.addItem({ id: 'a1' }), b.addItem({ id: 'b1' }), a.addItem({ id: 'a2' })]);
+      expect(fake.read('local', 'remindr.items').map((i) => i.id).sort()).toEqual(['a1', 'a2', 'b1']);
+      expect(requests).toBe(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('updateItemWith computes the patch from the stored item', async () => {
+    const popup = await freshStorage();
+    await popup.init();
+    await popup.addItem({ id: 'c', type: 'contest', starred: false });
+    const worker = await freshStorage();
+    await worker.init();
+    await worker.updateItemWith('c', (it) => ({ starred: !it.starred })); // → true
+    // popup's snapshot still says starred:false; toggling must flip the STORED value
+    const res = await popup.updateItemWith('c', (it) => ({ starred: !it.starred }));
+    expect(res.starred).toBe(false);
+    expect(await popup.updateItemWith('missing', () => ({}))).toBeNull();
+    expect(await popup.updateItemWith('c', () => null)).toBeNull();
+  });
+
   it('removeItem and archiveItem', async () => {
     const store = await freshStorage();
     await store.init();

@@ -2,6 +2,7 @@
 
 import { createTask } from '../core/schema.js';
 import * as store from '../storage/storage.js';
+import { snoozeDurationMs } from '../core/notify.js';
 
 export async function addTask(input) {
   const item = createTask(input);
@@ -13,6 +14,7 @@ export async function completeTask(id) {
   return store.updateItem(id, { done: true, doneAt: Date.now(), snoozedUntil: null });
 }
 
-export async function snoozeTask(id, durationMs = 3_600_000) {
+/** Snooze for `durationMs`, or the user's snooze length from settings. */
+export async function snoozeTask(id, durationMs = snoozeDurationMs(store.getSnapshot().settings)) {
   return store.updateItem(id, { snoozedUntil: Date.now() + durationMs });
 }

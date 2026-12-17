@@ -6,6 +6,7 @@ import { scheduleLabel } from '../../core/habits.js';
 import { normalizeHandle, SOLVED_PLATFORMS } from '../../core/auto-import.js';
 import { syncSolved, cacheKeyFor } from '../../modules/solved-sync.js';
 import { lastUpdatedLabel } from '../../api/cache.js';
+import { snoozeMinutes } from '../../core/notify.js';
 import { el } from '../shared/dom.js';
 
 const saved = document.getElementById('saved');
@@ -46,6 +47,10 @@ function saveSettings() {
   }
   const changedHandles = SOLVED_PLATFORMS.filter((p) => autoImport[p] && autoImport[p] !== (before[p] || ''));
 
+  const snoozeInput = document.getElementById('snoozeMinutes');
+  const snooze = snoozeMinutes({ notifications: { snoozeMinutes: snoozeInput.value } });
+  snoozeInput.value = snooze; // show the clamped value (5–1440)
+
   const patch = {
     autoImport,
     globalLadder: ladder || [],
@@ -57,6 +62,7 @@ function saveSettings() {
       animeLeadMinutes: Math.max(1, Number(document.getElementById('animeLead').value) || 10),
       contestLeadMinutes: contestLeads.length ? contestLeads : [1440, 30],
       remindAllContests: document.getElementById('remindAll').checked,
+      snoozeMinutes: snooze,
     },
     digest: {
       enabled: document.getElementById('digestEnabled').checked,
@@ -89,6 +95,7 @@ function bindSettingsForm() {
   document.getElementById('animeLead').value = s.notifications.animeLeadMinutes;
   document.getElementById('contestLeads').value = s.notifications.contestLeadMinutes.join(', ');
   document.getElementById('remindAll').checked = s.notifications.remindAllContests;
+  document.getElementById('snoozeMinutes').value = snoozeMinutes(s);
   document.getElementById('digestEnabled').checked = s.digest.enabled;
   document.getElementById('digestTime').value = s.digest.time;
   document.getElementById('eveningEnabled').checked = s.digest.evening.enabled;

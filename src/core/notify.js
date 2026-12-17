@@ -5,7 +5,9 @@
 // Key formats (include enough variance that re-notifications can't collide,
 // but stay stable across ticks so repeats are impossible):
 //   problem:<itemId>:<localDateKey>     once per local day per due problem
-//   problem:<itemId>:snooze:<epochMs>   once per snooze lapse
+//   problem:<itemId>:snooze:<epochMs>   once per snooze lapse (same day only;
+//                                        a snooze that lapsed on an earlier
+//                                        day no longer mutes the daily key)
 // Later reminder types extend the switch; digest entries come with stage f.
 
 import { localDateKey, endOfLocalDay, relativeDueLabel, relativeInLabel, wallTimeToEpoch, parseHM } from './time.js';
@@ -13,7 +15,9 @@ import { habitDue } from './habits.js';
 import { taskState } from './due.js';
 import { buildDigest, buildTomorrowSummary } from './digest.js';
 
-const SNOOZE_DEFAULT_MS = 3_600_000;
+const SNOOZE_DEFAULT_MINUTES = 60;
+const SNOOZE_MIN_MINUTES = 5;
+const SNOOZE_MAX_MINUTES = 24 * 60;
 
 export function notificationsToFire(items, settings, nowMs, tz) {
   const todayKey = localDateKey(nowMs, tz);
@@ -24,8 +28,15 @@ export function notificationsToFire(items, settings, nowMs, tz) {
     if (item.archived) continue;
 
     if (item.type === 'problem') {
-      const snoozedUntil =
+      let snoozedUntil =
         typeof item.snoozedUntil === 'number' ? item.snoozedUntil : null;
+      // A snooze that already lapsed on an EARLIER local day is history: the
+      // problem is back on its normal once-a-day reminder. (Without this, an
+      // unreviewed problem snoozed once would re-use its old snooze key every
+      // day — already in the fired ledger — and never remind again.)
+      if (snoozedUntil !== null && snoozedUntil <= nowMs && localDateKey(snoozedUntil, tz) !== todayKey) {
+        snoozedUntil = null;
+      }
       if (snoozedUntil !== null) {
         if (snoozedUntil <= nowMs && item.dueAt <= eod) {
           out.push({
@@ -209,7 +220,25 @@ export function pruneFired(fired, nowMs, maxAgeMs = 30 * 86_400_000) {
   return kept;
 }
 
-export const SNOOZE_DURATION_MS = SNOOZE_DEFAULT_MS;
+/** Snooze length in minutes from settings, clamped to 5 min – 24 h (default 60). */
+export function snoozeMinutes(settings) {
+  const n = Number(settings?.notifications?.snoozeMinutes);
+  if (!Number.isFinite(n) || n <= 0) return SNOOZE_DEFAULT_MINUTES;
+  return Math.min(SNOOZE_MAX_MINUTES, Math.max(SNOOZE_MIN_MINUTES, Math.round(n)));
+}
+
+export function snoozeDurationMs(settings) {
+  return snoozeMinutes(settings) * 60_000;
+}
+
+/** Short label for the snooze button: 90 → '1h 30m', 60 → '1h', 15 → '15m'. */
+export function snoozeLabel(settings) {
+  const m = snoozeMinutes(settings);
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  if (!h) return `${r}m`;
+  return r ? `${h}h ${r}m` : `${h}h`;
+}
 
 /**
  * chrome.notifications id for an entry: `remindr:<type>:<itemId>:<key>`.

@@ -51,9 +51,7 @@ export async function archiveEndedContests(nowMs = Date.now()) {
 }
 
 export async function toggleStar(id) {
-  const item = store.findItem(id);
-  if (!item || item.type !== 'contest') return null;
-  return store.updateItem(id, { starred: !item.starred });
+  return store.updateItemWith(id, (item) => (item.type === 'contest' ? { starred: !item.starred } : null));
 }
 
 export async function addManualContest({ title, url, startAt, durationHours = 2 }, nowMs = Date.now()) {

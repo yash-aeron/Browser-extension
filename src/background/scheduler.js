@@ -58,19 +58,20 @@ export async function fireDueNotifications(snap, nowMs = Date.now()) {
   const fresh = [];
   for (const entry of due) {
     if (snap.state.fired[entry.key]) continue;
-    const id = await createNotification(entry);
+    const id = await createNotification(entry, snap.settings);
     if (id) fresh.push([entry.key, nowMs]); // record only what was actually shown
   }
   if (!fresh.length) return;
-  const pruned = pruneFired(snap.state.fired, nowMs);
-  const patch = { fired: { ...pruned, ...Object.fromEntries(fresh) } };
-  // Digest bookkeeping: the ledger already prevents double-sends; these
-  // mirror the last sent dates for observability/import.
-  for (const [key] of fresh) {
-    if (key.startsWith('digest:')) patch.lastDigestDate = key.slice('digest:'.length);
-    else if (key.startsWith('digest-eve:')) patch.lastEveningDigestDate = key.slice('digest-eve:'.length);
-  }
-  await store.patchState(patch);
+  // Merge into the ledger as stored now (not the snapshot we started from).
+  await store.mutate((d) => {
+    d.state.fired = { ...pruneFired(d.state.fired, nowMs), ...Object.fromEntries(fresh) };
+    // Digest bookkeeping: the ledger already prevents double-sends; these
+    // mirror the last sent dates for observability/import.
+    for (const [key] of fresh) {
+      if (key.startsWith('digest:')) d.state.lastDigestDate = key.slice('digest:'.length);
+      else if (key.startsWith('digest-eve:')) d.state.lastEveningDigestDate = key.slice('digest-eve:'.length);
+    }
+  });
 }
 
 /** Periodic API refresh (6h alarms), keeping each source's data fresh. */

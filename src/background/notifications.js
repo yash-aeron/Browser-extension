@@ -5,7 +5,7 @@ import * as store from '../storage/storage.js';
 import * as problems from '../modules/problems.js';
 import * as tasks from '../modules/tasks.js';
 import * as habits from '../modules/habits.js';
-import { SNOOZE_DURATION_MS, notificationId, parseNotificationId } from '../core/notify.js';
+import { snoozeLabel, notificationId, parseNotificationId } from '../core/notify.js';
 
 const ICON = 'icons/icon128.png';
 export const CONTEXT_MENU_ID = 'remindr:add-problem';
@@ -14,14 +14,14 @@ export const CONTEXT_MENU_ID = 'remindr:add-problem';
  * Buttons per item type. problem/task get [Done, Snooze]; habit gets [Done];
  * contest and anime reminders have no completion semantics — a single Open.
  */
-function buttonsFor(type) {
+function buttonsFor(type, settings) {
   if (type === 'digest') return [{ title: 'Open digest' }];
   if (type === 'contest' || type === 'anime') return [{ title: 'Open page' }];
   if (type === 'habit') return [{ title: 'Done ✓' }];
-  return [{ title: 'Done ✓' }, { title: 'Snooze 1h' }];
+  return [{ title: 'Done ✓' }, { title: `Snooze ${snoozeLabel(settings)}` }];
 }
 
-export function createNotification(entry) {
+export function createNotification(entry, settings) {
   const id = notificationId(entry);
   return new Promise((resolve) => {
     chrome.notifications.create(
@@ -31,7 +31,7 @@ export function createNotification(entry) {
         iconUrl: chrome.runtime.getURL(ICON),
         title: entry.title,
         message: entry.message,
-        buttons: buttonsFor(entry.type),
+        buttons: buttonsFor(entry.type, settings),
       },
       () => {
         const err = chrome.runtime.lastError;
@@ -76,7 +76,9 @@ export async function handleNotificationClick(id, buttonIndex = -1) {
     else if (item.type === 'task') await tasks.completeTask(itemId);
     else if (item.type === 'habit') await habits.completeHabit(itemId);
   } else if (buttonIndex === 1) {
-    await store.updateItem(itemId, { snoozedUntil: Date.now() + SNOOZE_DURATION_MS });
+    // Snooze length comes from settings (Options → Notifications).
+    if (item.type === 'problem') await problems.snoozeProblem(itemId);
+    else if (item.type === 'task') await tasks.snoozeTask(itemId);
   }
 
   chrome.notifications.clear(id, () => void chrome.runtime.lastError);

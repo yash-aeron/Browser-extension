@@ -40,5 +40,6 @@ export function nextReview(item, grade, nowMs, globalLadder) {
     dueAt: nowMs + ladder[stage] * 86_400_000,
     lastReviewedAt: nowMs,
     reviewCount: (item.reviewCount || 0) + 1,
+    snoozedUntil: null, // a review ends any snooze; a stale one would mute later reminders
   };
 }

@@ -8,13 +8,16 @@
 //
 // Every context (service worker, popup, options, quickadd) must `await
 // init()` before anything else; it is idempotent. All writes go through
-// mutate(), which serializes read-modify-write cycles per context and only
-// persists keys whose JSON actually changed. External writes from another
-// context are detected via storage.onChanged and invalidate the snapshot.
+// mutate(), which serializes read-modify-write cycles and only persists keys
+// whose JSON actually changed. External writes from another context are
+// detected via storage.onChanged and invalidate the snapshot.
 //
-// Known limitation (accepted, single-user extension): two contexts mutating
-// items in the same few-millisecond window could still last-write-win; the
-// onChanged invalidation keeps every context otherwise coherent.
+// Cross-context safety: every mutate() holds one Web Lock shared by all of
+// the extension's contexts (same origin: service worker, popup, options,
+// quickadd), and re-reads storage inside the lock before applying its
+// recipe. So a write from the popup and one from the service worker can no
+// longer race into a lost update. Where navigator.locks is missing (unit
+// tests under Node), the per-context queue + re-read still apply.
 
 import { normalizeSettings } from '../core/schema.js';
 
@@ -74,16 +77,14 @@ function onChanged(changes, _area) {
   if (foreign) snap = null; // lazy: next init()/refresh() reloads from storage
 }
 
-/** Load storage, apply defaults, subscribe to changes. Idempotent. */
-export async function init() {
-  if (snap) return snap;
+async function loadSnapshot() {
   const [settings, items, state, cache] = await Promise.all([
     loadKey(chrome.storage.sync, K.settings),
     loadKey(chrome.storage.local, K.items),
     loadKey(chrome.storage.local, K.state),
     loadKey(chrome.storage.local, K.cache),
   ]);
-  snap = {
+  return {
     settings: normalizeSettings(settings),
     items: Array.isArray(items) ? items : [],
     state: {
@@ -93,6 +94,20 @@ export async function init() {
     },
     cache: mergeCache(cache),
   };
+}
+
+const LOCK_NAME = 'remindr:storage';
+
+/** Run `fn` under the extension-wide storage lock (if the platform has one). */
+function withStorageLock(fn) {
+  const locks = globalThis.navigator?.locks;
+  return locks?.request ? locks.request(LOCK_NAME, fn) : fn();
+}
+
+/** Load storage, apply defaults, subscribe to changes. Idempotent. */
+export async function init() {
+  if (snap) return snap;
+  snap = await loadSnapshot();
   if (!subscribed) {
     subscribed = true;
     chrome.storage.onChanged.addListener(onChanged);
@@ -115,11 +130,18 @@ export function getSnapshot() {
 
 /**
  * Serialized read-modify-write. `recipe(draft)` mutates a deep clone of the
- * snapshot and may return a value, which mutate() resolves with.
+ * freshly re-read stored data and may return a value, which mutate()
+ * resolves with. Recipes must be synchronous and must base every decision on
+ * the draft (not on an earlier getSnapshot()), since the draft is what is
+ * actually in storage right now.
  */
 export function mutate(recipe) {
-  const run = async () => {
-    if (!snap) await init();
+  const run = () => withStorageLock(applyRecipe);
+  const applyRecipe = async () => {
+    // Re-read inside the lock: another context may have written since our
+    // snapshot was taken (its onChanged event can still be in flight).
+    if (!subscribed) await init();
+    snap = await loadSnapshot();
     const jsonOf = (s, key) => JSON.stringify(s[FIELDS[key]]);
     const before = {
       [K.settings]: jsonOf(snap, K.settings),
@@ -176,6 +198,23 @@ export async function updateItem(id, patch) {
   return mutate((d) => {
     const it = d.items.find((i) => i.id === id);
     if (!it) return null;
+    Object.assign(it, patch, { updatedAt: Date.now() });
+    return structuredClone(it);
+  });
+}
+
+/**
+ * Like updateItem, but the patch is computed from the item as it is stored
+ * right now: `makePatch(item)` returns a patch, or null to leave it alone.
+ * Use this whenever the new value depends on the old one (review grades,
+ * streaks, toggles) so a stale snapshot can't produce a wrong result.
+ */
+export async function updateItemWith(id, makePatch) {
+  return mutate((d) => {
+    const it = d.items.find((i) => i.id === id);
+    if (!it) return null;
+    const patch = makePatch(structuredClone(it));
+    if (!patch) return null;
     Object.assign(it, patch, { updatedAt: Date.now() });
     return structuredClone(it);
   });

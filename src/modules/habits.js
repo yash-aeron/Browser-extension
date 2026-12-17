@@ -14,8 +14,8 @@ export async function addHabit(input) {
 
 /** Check the habit off for today. Returns the updated item or null. */
 export async function completeHabit(id, nowMs = Date.now()) {
-  const item = store.findItem(id);
-  if (!item || item.type !== 'habit') return null;
   const todayKey = localDateKey(nowMs, systemTz());
-  return store.updateItem(id, streakAfter(item, todayKey));
+  // Streak math runs on the stored item, so a double check-in from two
+  // places can't count twice.
+  return store.updateItemWith(id, (item) => (item.type === 'habit' ? streakAfter(item, todayKey) : null));
 }

@@ -21,6 +21,10 @@ Reminder types — all stored as one generic model with a `type` field:
 - **Tasks & deadlines** — one-off, with escalating due-soon / overdue states
 - **Daily digest** — morning notification + view summarizing the day, with a
   tomorrow preview, an overdue section, and an optional evening preview
+- **Notifications** — Windows/Chrome system notifications with Done ✓ and
+  Snooze buttons (snooze length set in Options, 5 min – 24 h); clicking a
+  contest/anime notification opens its page, clicking a digest opens the
+  digest view
 
 ## Screenshots
 
@@ -38,6 +42,11 @@ Reminder types — all stored as one generic model with a `type` field:
 4. Pin "Remindr" from the puzzle-piece menu so the badge is visible.
 
 After editing files, hit ↻ on the extension card (and reopen the popup).
+
+**Updating an installed copy:** after pulling the changes below, hit ↻ on the
+extension card. Chrome may ask you to accept the new GeeksforGeeks host
+permission. Then open Options → *Auto-import solved problems* and enter your
+usernames.
 
 ## Development
 
@@ -91,7 +100,11 @@ Design principles:
   the same functions, so they can never disagree.
 - **One storage seam.** `storage.js` is the only reader/writer of
   `chrome.storage`; everything else works on a snapshot and mutates through a
-  serialized read-modify-write (`mutate(recipe)`). Settings live in
+  serialized read-modify-write (`mutate(recipe)`) that holds one Web Lock
+  shared by every extension context and re-reads storage inside it, so the
+  popup, options page and service worker can't overwrite each other's
+  writes. Updates that depend on the old value (review grades, streaks,
+  star toggles) use `updateItemWith(id, item => patch)`. Settings live in
   `chrome.storage.sync` (small, roams); items + scheduler state + cache
   metadata live in `chrome.storage.local`.
 - **Ephemeral-worker-proof.** Alarms are re-registered idempotently on
@@ -110,7 +123,7 @@ Design principles:
 ### Storage schema (v1)
 
 `remindr.settings` (sync): global ladder, platform toggles, notification
-settings (anime lead, contest leads, remind-all), digest settings (enabled,
+settings (anime lead, contest leads, remind-all, snooze length), digest settings (enabled,
 time, sections, evening preview), `autoImport` usernames
 (`{leetcode, codeforces, gfg}`, `''` = off).
 
@@ -179,6 +192,61 @@ type up automatically because everything reads the same items array.
 
 No scripting, no browsing history, no remote code — all logic is local.
 
+## Changelog
+
+### 2026-12-17
+
+**Fixed**
+
+- *Service worker failed to load.* `scheduler.js` imported
+  `createNotification`, which `background/notifications.js` did not export —
+  an ES-module link error that stopped every alarm, notification and badge
+  update. It is now exported.
+- *Clicking anime, contest and evening-digest notifications did nothing.*
+  The click handler guessed the item id from the dedup key, which only works
+  for problem keys. Notification ids are now `remindr:<type>:<itemId>:<key>`
+  (`notificationId()` / `parseNotificationId()` in `core/notify.js`), so
+  every type is handled; a notification for a deleted item is just dismissed.
+- *Snoozing a problem could silence its reminders for up to 30 days.* A
+  review didn't clear `snoozedUntil`, and an unreviewed problem kept re-using
+  its old snooze key, which was already in the fired ledger. A review now
+  clears the snooze, and a snooze that lapsed on an earlier day no longer
+  blocks the normal daily reminder.
+- *Saves from different parts of the extension could overwrite each other.*
+  `mutate()` now holds a Web Lock shared by all contexts and re-reads storage
+  inside it; review grades, habit check-ins, contest stars and the
+  notification ledger are computed from the stored item
+  (`updateItemWith()`), not from a possibly stale snapshot.
+- Problems added by hand from geeksforgeeks.org are tagged `gfg` instead of
+  `other`.
+
+**Added**
+
+- *Auto-import of solved problems* from LeetCode, Codeforces and
+  GeeksforGeeks by public username (Options → *Auto-import solved
+  problems*; a pasted profile link works too). Syncs every 30 min and on
+  browser start; *Sync now* runs it at once.
+  - First sync imports up to 50 recent solves per platform, first reviews
+    spread 5 per day so they don't all fall due together.
+  - New solves are added with difficulty (LeetCode difficulty, Codeforces
+    rating bucket, GfG category).
+  - Re-solving a problem that is due counts as *Reviewed*.
+  - Matching is by problem URL, so manually added problems aren't
+    duplicated; archived problems are never re-added.
+  - Per-platform status (synced / error / not synced) in Options.
+  - New files: `src/api/gfg.js`, `src/core/auto-import.js`,
+    `src/modules/solved-sync.js`; new host permission
+    `practiceapi.geeksforgeeks.org`.
+- *Configurable snooze length* (Options → Notifications, 5–1440 minutes,
+  default 60). The notification button shows it (e.g. "Snooze 1h 30m") and
+  the popup's Snooze buttons use it.
+- Live smoke checks for the solved-problem adapters in
+  `tools/api-smoke.mjs`, and the GfG proxy in the preview server.
+
+**Tests:** 114 → 149 unit tests (all passing), including cross-context storage tests that
+fail without the lock, stale-snooze tests, notification-id round trips and
+the auto-import planner and sync.
+
 ## Known limitations
 
 - Solved-problem auto-import reads PUBLIC profile data by username — no
@@ -190,8 +258,7 @@ No scripting, no browsing history, no remote code — all logic is local.
   review. Problems from other sites still use + Add or the right-click menu.
 - LeetCode contest sync is unofficial and best-effort; if it breaks, manual
   contest add still works and the UI shows the sync error.
-- Two contexts mutating items within the same few milliseconds could
-  last-write-win (single-user extension; storage change events keep contexts
-  otherwise coherent).
-- Snooze duration is fixed at 1 hour (per the notification button); longer
-  snoozes via a future options setting.
+- Notifications need Chrome to be running (a reminder missed while it was
+  closed fires on the next start). A due problem is announced once per day,
+  at the first check of its due day, not at a chosen hour; the 08:00 digest
+  is the timed summary.

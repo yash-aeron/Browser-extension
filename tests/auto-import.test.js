@@ -184,7 +184,7 @@ describe('planImport — later syncs', () => {
     const res = plan({ cursor, items: [problemItem()], solves: [solve('two-sum', NOW - HOUR)] });
     expect(res.newItems).toEqual([]);
     expect(res.reviews).toEqual([
-      { itemId: 'p1', patch: { stage: 1, dueAt: NOW - HOUR + 3 * DAY, lastReviewedAt: NOW - HOUR, reviewCount: 1 } },
+      { itemId: 'p1', patch: { stage: 1, dueAt: NOW - HOUR + 3 * DAY, lastReviewedAt: NOW - HOUR, reviewCount: 1, snoozedUntil: null } },
     ]);
   });
 

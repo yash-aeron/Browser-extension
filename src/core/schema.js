@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS = {
     animeLeadMinutes: 10,
     contestLeadMinutes: [1440, 30], // 1 day and 30 minutes before
     remindAllContests: false,
+    snoozeMinutes: 60, // Snooze button length (5 min – 24 h)
   },
   digest: {
     enabled: true,
