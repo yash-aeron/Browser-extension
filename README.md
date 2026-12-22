@@ -21,6 +21,17 @@ Reminder types — all stored as one generic model with a `type` field:
 - **Tasks & deadlines** — one-off, with escalating due-soon / overdue states
 - **Daily digest** — morning notification + view summarizing the day, with a
   tomorrow preview, an overdue section, and an optional evening preview
+- **Upcoming 7-day timeline** — day-grouped view of upcoming contests (with
+  1-click starring), anime episodes, problem reviews, and tasks
+- **Inline quick-add drawer** — add any reminder type directly inside the
+  popup (with a "Current tab" prefill button for problems and tasks), plus
+  keyboard shortcuts (`1`/`2`/`3` tabs, `/` search, `N` quick add, `Esc` close)
+- **Undo toast & theme toggle** — 5-second undo for grading, completing,
+  snoozing, archiving, or removing items, plus `System` / `Light` / `Dark`
+  appearance modes
+- **Event-driven service worker** — exact one-shot `chrome.alarms` scheduling
+  instead of a 1-minute polling loop, parallel API syncing, batched storage
+  writes, and scoped cache updates
 - **Notifications** — Windows/Chrome system notifications with Done ✓ and
   Snooze buttons (snooze length set in Options, 5 min – 24 h); clicking a
   contest/anime notification opens its page, clicking a digest opens the

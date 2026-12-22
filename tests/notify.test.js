@@ -7,6 +7,7 @@ import {
   snoozeMinutes,
   snoozeDurationMs,
   snoozeLabel,
+  nextWakeAtMs,
 } from '../src/core/notify.js';
 
 const UTC = 'UTC';
@@ -168,5 +169,43 @@ describe('notificationId / parseNotificationId', () => {
     expect(parseNotificationId('other:problem:x:y')).toBeNull();
     expect(parseNotificationId('remindr')).toBeNull();
     expect(parseNotificationId('remindr:task:%E0%A4%A:k')).toBeNull(); // malformed encoding
+  });
+});
+
+describe('tasks stale snooze & nextWakeAtMs', () => {
+  it('a task snooze that lapsed on an earlier day no longer mutes the reminder', () => {
+    const t = {
+      id: 't1',
+      type: 'task',
+      title: 'Pay bill',
+      archived: false,
+      done: false,
+      hasTime: true,
+      dueAt: NOW - 2 * DAY,
+      snoozedUntil: NOW - DAY,
+    };
+    const [entry] = fire([t]);
+    expect(entry.key).toBe(`task:t1:${t.dueAt}`);
+    expect(entry.message).toMatch(/Overdue/);
+  });
+
+  it('picks earliest future wake among midnight, digest, snooze, anime, and contest leads', () => {
+    const settings = {
+      digest: { enabled: true, time: '14:00', evening: { enabled: false, time: '20:00' } },
+      notifications: { animeLeadMinutes: 10, contestLeadMinutes: [30], remindAllContests: false },
+    };
+    // Only midnight rollover (endOfLocalDay + 1000ms = 00:00:00.999 next day)
+    expect(nextWakeAtMs([], { digest: { enabled: false } }, {}, NOW, UTC)).toBe(Date.UTC(2026, 9, 25, 0, 0, 0, 999));
+    // Digest at 14:00 UTC beats midnight
+    expect(nextWakeAtMs([], settings, {}, NOW, UTC)).toBe(Date.UTC(2026, 9, 24, 14, 0));
+    // Anime lead at 12:20 beats digest at 14:00
+    const an = { id: 'a1', type: 'anime', archived: false, nextAiringAt: NOW + 30 * 60_000, notifyLeadMinutes: null };
+    expect(nextWakeAtMs([an], settings, {}, NOW, UTC)).toBe(NOW + 20 * 60_000);
+    // Contest lead beats anime lead
+    const co = { id: 'c1', type: 'contest', archived: false, starred: true, startAt: NOW + 40 * 60_000 };
+    expect(nextWakeAtMs([an, co], settings, {}, NOW, UTC)).toBe(NOW + 10 * 60_000);
+    // Clamps to 30s floor when digest is overdue and unfired
+    const overdueDigest = { digest: { enabled: true, time: '08:00' } };
+    expect(nextWakeAtMs([], overdueDigest, {}, NOW, UTC)).toBe(NOW + 30_000);
   });
 });

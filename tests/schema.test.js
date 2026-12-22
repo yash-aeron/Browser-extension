@@ -5,6 +5,7 @@ import {
   createHabit,
   validateItem,
   normalizeSettings,
+  sanitizeUrl,
   uid,
   DEFAULT_SETTINGS,
 } from '../src/core/schema.js';
@@ -82,5 +83,21 @@ describe('uid', () => {
   it('produces unique ids', () => {
     const seen = new Set(Array.from({ length: 1000 }, () => uid()));
     expect(seen.size).toBe(1000);
+  });
+});
+
+describe('theme & sanitizeUrl', () => {
+  it('normalizes theme setting and falls back to system', () => {
+    expect(normalizeSettings({ theme: 'dark' }).theme).toBe('dark');
+    expect(normalizeSettings({ theme: 'light' }).theme).toBe('light');
+    expect(normalizeSettings({ theme: 'neon' }).theme).toBe('system');
+  });
+
+  it('allows only http and https URLs', () => {
+    expect(sanitizeUrl('https://leetcode.com/problems/two-sum/')).toBe('https://leetcode.com/problems/two-sum/');
+    expect(sanitizeUrl('http://example.com')).toBe('http://example.com');
+    expect(sanitizeUrl('javascript:alert(1)')).toBe('');
+    expect(sanitizeUrl('data:text/html,<script>alert(1)</script>')).toBe('');
+    expect(sanitizeUrl('not a url')).toBe('');
   });
 });

@@ -1,4 +1,10 @@
 // Tiny DOM builder — the whole "framework". el('div', {class:'x', text:'hi'}, child, ...)
+import { sanitizeUrl } from '../../core/schema.js';
+
+export function safeHref(url) {
+  return sanitizeUrl(url) || null;
+}
+
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {

@@ -214,4 +214,41 @@ describe('storage module', () => {
     expect(snap.state.lastDigestDate).toBe('2026-10-24');
     expect(snap.cache.anilist).toEqual({ fetchedAt: 123, ok: false, error: 'rate limited' });
   });
+
+  it('setCacheSources batches multiple cache updates cleanly', async () => {
+    const store = await freshStorage();
+    await store.init();
+    await store.setCacheSources({
+      codeforces: { fetchedAt: 10, ok: true, error: null },
+      leetcode: { fetchedAt: 20, ok: false, error: 'timeout' },
+    });
+    expect(store.getSnapshot().cache.codeforces).toEqual({ fetchedAt: 10, ok: true, error: null });
+    expect(store.getSnapshot().cache.leetcode).toEqual({ fetchedAt: 20, ok: false, error: 'timeout' });
+  });
+
+  it('notifies subscribe() listeners on foreign onChanged with changed keys', async () => {
+    const store = await freshStorage();
+    await store.init();
+    const calls = [];
+    const unsub = store.subscribe((ev) => calls.push(ev));
+    const foreign = [{ id: 'f1', type: 'task', title: 'External' }];
+    await chrome.storage.local.set({ 'remindr.items': foreign });
+    fake.emit({ 'remindr.items': { newValue: foreign } }, 'local');
+    expect(calls).toEqual([{ changedKeys: ['remindr.items'] }]);
+    expect(store.getSnapshot().items[0].id).toBe('f1');
+    unsub();
+    fake.emit({ 'remindr.items': { newValue: [] } }, 'local');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('restoreItem upserts a previously captured item snapshot', async () => {
+    const store = await freshStorage();
+    await store.init();
+    await store.addItem({ id: 'u1', type: 'task', title: 'Before', done: false });
+    const prev = structuredClone(store.findItem('u1'));
+    await store.removeItem('u1');
+    expect(store.findItem('u1')).toBeNull();
+    await store.restoreItem(prev);
+    expect(store.findItem('u1')).toMatchObject({ id: 'u1', title: 'Before', done: false });
+  });
 });

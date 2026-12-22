@@ -9,9 +9,11 @@ export const DEFAULT_LADDER = [1, 3, 7, 14, 30];
 
 export const ITEM_TYPES = ['problem', 'anime', 'contest', 'habit', 'task'];
 export const DIFFICULTIES = ['none', 'easy', 'medium', 'hard'];
+export const THEMES = ['system', 'light', 'dark'];
 
 export const DEFAULT_SETTINGS = {
   schemaVersion: SCHEMA_VERSION,
+  theme: 'system',
   globalLadder: [...DEFAULT_LADDER],
   platforms: { codeforces: true, leetcode: true },
   notifications: {
@@ -37,6 +39,7 @@ export function normalizeSettings(partial = {}) {
   const p = partial || {};
   return {
     schemaVersion: SCHEMA_VERSION,
+    theme: THEMES.includes(p.theme) ? p.theme : d.theme,
     globalLadder:
       Array.isArray(p.globalLadder) && p.globalLadder.length
         ? p.globalLadder.map(Number)
@@ -51,6 +54,17 @@ export function normalizeSettings(partial = {}) {
     },
     autoImport: { ...d.autoImport, ...(p.autoImport || {}) },
   };
+}
+
+export function sanitizeUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? raw : '';
+  } catch {
+    return '';
+  }
 }
 
 export function uid() {
@@ -130,6 +144,9 @@ export function createHabit(input, now = Date.now()) {
     streak: 0,
     bestStreak: 0,
     lastDoneDate: null,
+    prevStreak: null,
+    prevBestStreak: null,
+    prevLastDoneDate: null,
   };
 }
 

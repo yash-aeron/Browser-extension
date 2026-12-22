@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { habitDue, streakAfter, weekdayOfKey, scheduleLabel } from '../src/core/habits.js';
+import { habitDue, streakAfter, undoStreak, weekdayOfKey, scheduleLabel } from '../src/core/habits.js';
 import { taskState } from '../src/core/due.js';
 import { notificationsToFire } from '../src/core/notify.js';
 import { itemsDueToday } from '../src/core/due.js';
@@ -38,6 +38,9 @@ describe('streakAfter', () => {
       streak: 5,
       bestStreak: 6,
       lastDoneDate: '2026-10-24',
+      prevStreak: 4,
+      prevBestStreak: 6,
+      prevLastDoneDate: '2026-10-23',
     });
   });
 
@@ -46,7 +49,25 @@ describe('streakAfter', () => {
       streak: 1,
       bestStreak: 4,
       lastDoneDate: '2026-10-24',
+      prevStreak: 4,
+      prevBestStreak: 4,
+      prevLastDoneDate: '2026-10-20',
     });
+  });
+
+  it('undoStreak restores previous streak and bestStreak', () => {
+    const h = daily({ streak: 4, bestStreak: 4, lastDoneDate: '2026-10-23' });
+    const done = { ...h, ...streakAfter(h, '2026-10-24') };
+    expect(done).toMatchObject({ streak: 5, bestStreak: 5, lastDoneDate: '2026-10-24' });
+    expect(undoStreak(done, '2026-10-24')).toEqual({
+      streak: 4,
+      bestStreak: 4,
+      lastDoneDate: '2026-10-23',
+      prevStreak: null,
+      prevBestStreak: null,
+      prevLastDoneDate: null,
+    });
+    expect(undoStreak(done, '2026-10-25')).toBeNull();
   });
 
   it('first ever check-in starts a streak of 1', () => {

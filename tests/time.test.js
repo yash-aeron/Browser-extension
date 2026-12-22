@@ -3,6 +3,7 @@ import {
   localDateKey,
   startOfLocalDay,
   endOfLocalDay,
+  dayBoundsForKey,
   wallTimeToEpoch,
   dateKeyPlus,
   dateKeyDiff,
@@ -46,6 +47,13 @@ describe('startOfLocalDay / endOfLocalDay', () => {
     const sod = startOfLocalDay(Date.UTC(2026, 2, 8, 12), NY);
     const eod = endOfLocalDay(Date.UTC(2026, 2, 8, 12), NY);
     expect(eod - sod).toBe(23 * 3600_000 - 1); // 23h civil day, minus the endOf 1ms
+  });
+
+  it('endOfLocalDay is DST-safe on a 25h fall-back day (NY, Nov 1 2026 00:30 EDT)', () => {
+    const early = Date.UTC(2026, 10, 1, 4, 30); // 00:30 EDT on Nov 1
+    expect(endOfLocalDay(early, NY)).toBe(Date.UTC(2026, 10, 2, 5) - 1); // 23:59:59.999 EST
+    const bounds = dayBoundsForKey('2026-11-01', NY);
+    expect(bounds.eod - bounds.sod).toBe(25 * 3600_000 - 1);
   });
 });
 

@@ -1,21 +1,36 @@
 import * as store from '../../storage/storage.js';
 import { buildDigest } from '../../core/digest.js';
-import { systemTz, localDateKey } from '../../core/time.js';
+import { systemTz } from '../../core/time.js';
 import { renderDigestInto } from '../shared/digest-view.js';
+import { applyTheme } from '../shared/theme.js';
 
 const view = document.getElementById('view');
+const longDateFmt = new Intl.DateTimeFormat(undefined, {
+  weekday: 'long',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
 
-async function render() {
+document.getElementById('openAdd').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('src/ui/quickadd/quickadd.html') });
+});
+document.getElementById('openOptions').addEventListener('click', () => chrome.runtime.openOptionsPage());
+
+function render() {
   const snap = store.getSnapshot();
-  const digest = buildDigest(snap.items, snap.settings, Date.now(), systemTz());
-  document.getElementById('heading').textContent = `Daily digest — ${digest.dateKey}`;
+  applyTheme(snap.settings.theme);
+  const now = Date.now();
+  const digest = buildDigest(snap.items, snap.settings, now, systemTz());
+  document.getElementById('heading').textContent = 'Daily digest';
+  document.getElementById('subhead').textContent = longDateFmt.format(now);
   renderDigestInto(view, digest);
 }
 
 try {
   await store.init();
-  await render();
-  // Keep it honest while the tab sits open.
+  render();
+  store.subscribe(() => render());
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) store.refresh().then(render).catch(() => {});
   });

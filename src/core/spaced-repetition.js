@@ -43,3 +43,15 @@ export function nextReview(item, grade, nowMs, globalLadder) {
     snoozedUntil: null, // a review ends any snooze; a stale one would mute later reminders
   };
 }
+
+/** Day interval each review grade would schedule next for this item. */
+export function previewNextDays(item, globalLadder) {
+  const ladder = effectiveLadder(item, globalLadder);
+  const last = ladder.length - 1;
+  const stage = Math.min(Math.max(item?.stage || 0, 0), last);
+  return {
+    struggled: ladder[Math.max(stage - 1, 0)],
+    reviewed: ladder[Math.min(stage + 1, last)],
+    easy: ladder[Math.min(stage + 2, last)],
+  };
+}

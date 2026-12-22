@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { itemsDueToday } from '../src/core/due.js';
+import { itemsDueToday, itemsDueOn, itemsUpcoming } from '../src/core/due.js';
 
 const UTC = 'UTC';
 const NY = 'America/New_York';
@@ -79,5 +79,53 @@ describe('itemsDueToday — problems', () => {
   it('always returns all five section buckets (later stages fill them)', () => {
     const { sections } = itemsDueToday([], settings, NOW, UTC);
     expect(Object.keys(sections)).toEqual(['problems', 'anime', 'contests', 'habits', 'tasks']);
+  });
+});
+
+describe('itemsDueOn & itemsUpcoming', () => {
+  it('uses the target day schedule for habits tomorrow and marks doneToday false', () => {
+    const sunOnly = {
+      id: 'h-sun',
+      type: 'habit',
+      title: 'Weekly review',
+      archived: false,
+      schedule: { kind: 'weekly', days: [0] }, // Sun Oct 25 2026
+      streak: 1,
+      bestStreak: 1,
+      lastDoneDate: '2026-10-24',
+    };
+    const tomorrow = itemsDueOn([sunOnly], settings, NOW, 1, UTC); // NOW is Sat Oct 24
+    expect(tomorrow.sections.habits).toHaveLength(1);
+    expect(tomorrow.sections.habits[0].doneToday).toBe(false);
+  });
+
+  it('does not drop tomorrow items that have a short snooze ending today', () => {
+    const p = problem('p-tmr', Date.UTC(2026, 9, 25, 10), { snoozedUntil: NOW + 3600_000 });
+    const tomorrow = itemsDueOn([p], settings, NOW, 1, UTC);
+    expect(tomorrow.sections.problems.map((e) => e.item.id)).toEqual(['p-tmr']);
+  });
+
+  it('handles DST fall-back in itemsDueOn', () => {
+    const earlyNov1 = Date.UTC(2026, 10, 1, 4, 30); // 00:30 EDT Nov 1
+    const nov2 = problem('nov2', Date.UTC(2026, 10, 2, 12)); // 07:00 EST Nov 2
+    const tomorrow = itemsDueOn([nov2], settings, earlyNov1, 1, NY);
+    expect(tomorrow.sections.problems.map((e) => e.item.id)).toEqual(['nov2']);
+  });
+
+  it('groups upcoming 7-day items chronologically byDate and excludes today/past/archived', () => {
+    const items = [
+      problem('p-today', Date.UTC(2026, 9, 24, 18)),
+      problem('p-day2', Date.UTC(2026, 9, 26, 9)),
+      problem('p-day10', Date.UTC(2026, 10, 4, 9)),
+      { id: 'c1', type: 'contest', title: 'CF', archived: false, startAt: Date.UTC(2026, 9, 25, 14), durationSeconds: 7200 },
+      { id: 'a1', type: 'anime', title: 'Show', archived: false, anilistId: 1, nextEpisode: 3, nextAiringAt: Date.UTC(2026, 9, 25, 18) },
+      { id: 't1', type: 'task', title: 'Done', archived: false, done: true, hasTime: true, dueAt: Date.UTC(2026, 9, 25, 10) },
+      { id: 't2', type: 'task', title: 'Arch', archived: true, done: false, hasTime: true, dueAt: Date.UTC(2026, 9, 25, 10) },
+    ];
+    const up = itemsUpcoming(items, settings, NOW, 7, UTC);
+    expect(up.total).toBe(3);
+    expect(up.byDate.map((g) => g.dateKey)).toEqual(['2026-10-25', '2026-10-26']);
+    expect(up.byDate[0].entries.map((e) => e.item.id)).toEqual(['c1', 'a1']);
+    expect(up.byDate[1].entries.map((e) => e.item.id)).toEqual(['p-day2']);
   });
 });

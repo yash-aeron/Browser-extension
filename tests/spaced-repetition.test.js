@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nextReview, effectiveLadder } from '../src/core/spaced-repetition.js';
+import { nextReview, effectiveLadder, previewNextDays } from '../src/core/spaced-repetition.js';
 
 const LADDER = [1, 3, 7, 14, 30];
 const DAY = 86_400_000;
@@ -73,5 +73,13 @@ describe('effectiveLadder', () => {
 
   it('sanitizes non-positive and non-numeric entries', () => {
     expect(effectiveLadder({ ladder: [0, '7', 3, -2] }, LADDER)).toEqual([7, 3]);
+  });
+});
+
+describe('previewNextDays', () => {
+  it('previews exact intervals for struggled, reviewed, and easy', () => {
+    expect(previewNextDays(item({ stage: 0 }), LADDER)).toEqual({ struggled: 1, reviewed: 3, easy: 7 });
+    expect(previewNextDays(item({ stage: 2 }), LADDER)).toEqual({ struggled: 3, reviewed: 14, easy: 30 });
+    expect(previewNextDays(item({ stage: 4 }), LADDER)).toEqual({ struggled: 14, reviewed: 30, easy: 30 });
   });
 });

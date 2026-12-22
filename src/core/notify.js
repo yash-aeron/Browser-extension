@@ -10,7 +10,15 @@
 //                                        day no longer mutes the daily key)
 // Later reminder types extend the switch; digest entries come with stage f.
 
-import { localDateKey, endOfLocalDay, relativeDueLabel, relativeInLabel, wallTimeToEpoch, parseHM } from './time.js';
+import {
+  localDateKey,
+  dateKeyPlus,
+  endOfLocalDay,
+  relativeDueLabel,
+  relativeInLabel,
+  wallTimeToEpoch,
+  parseHM,
+} from './time.js';
 import { habitDue } from './habits.js';
 import { taskState } from './due.js';
 import { buildDigest, buildTomorrowSummary } from './digest.js';
@@ -129,8 +137,12 @@ export function notificationsToFire(items, settings, nowMs, tz) {
       if (item.done) continue;
       // Timed tasks notify at their dueAt; all-day tasks at the start of
       // their due day (dueAt is local midnight). Snoozed tasks behave like
-      // snoozed problems: quiet until the lapse, then a fresh one-shot key.
-      const snoozedUntil = typeof item.snoozedUntil === 'number' ? item.snoozedUntil : null;
+      // snoozed problems: quiet until the lapse, then a fresh one-shot key,
+      // and a snooze that lapsed on an earlier day no longer mutes reminders.
+      let snoozedUntil = typeof item.snoozedUntil === 'number' ? item.snoozedUntil : null;
+      if (snoozedUntil !== null && snoozedUntil <= nowMs && localDateKey(snoozedUntil, tz) !== todayKey) {
+        snoozedUntil = null;
+      }
       if (snoozedUntil !== null) {
         if (snoozedUntil <= nowMs) {
           out.push({
@@ -249,6 +261,71 @@ export function snoozeLabel(settings) {
  */
 export function notificationId(entry) {
   return `remindr:${entry.type}:${encodeURIComponent(entry.itemId ?? '')}:${entry.key}`;
+}
+
+/**
+ * Compute the earliest future instant (epoch ms) when the service worker next
+ * needs to wake up to update the badge or fire a notification. Replaces a
+ * wasteful 1-minute polling alarm. Clamped to Chrome MV3's 30s alarm floor.
+ */
+export function nextWakeAtMs(items, settings, fired = {}, nowMs, tz) {
+  const MIN_ALARM_DELAY_MS = 30_000;
+  const todayKey = localDateKey(nowMs, tz);
+  let earliest = endOfLocalDay(nowMs, tz) + 1000; // next local midnight + 1s
+
+  const consider = (t) => {
+    if (Number.isFinite(t) && t > nowMs && t < earliest) earliest = t;
+  };
+
+  const atDay = (dateKey, hm) => {
+    const minutes = parseHM(hm);
+    if (minutes === null) return null;
+    const [y, m, d] = dateKey.split('-').map(Number);
+    return wallTimeToEpoch(y, m, d, Math.floor(minutes / 60), minutes % 60, tz);
+  };
+
+  const considerDigest = (enabled, hm, prefix) => {
+    if (!enabled) return;
+    const todayAt = atDay(todayKey, hm);
+    if (todayAt === null) return;
+    if (todayAt > nowMs) consider(todayAt);
+    else if (!fired?.[`${prefix}${todayKey}`]) earliest = nowMs + MIN_ALARM_DELAY_MS;
+    else consider(atDay(dateKeyPlus(todayKey, 1), hm));
+  };
+
+  considerDigest(settings?.digest?.enabled, settings?.digest?.time, 'digest:');
+  considerDigest(settings?.digest?.evening?.enabled, settings?.digest?.evening?.time, 'digest-eve:');
+
+  const remindAll = !!settings?.notifications?.remindAllContests;
+  const contestLeads = (Array.isArray(settings?.notifications?.contestLeadMinutes)
+    ? settings.notifications.contestLeadMinutes
+    : []
+  )
+    .map(Number)
+    .filter((n) => Number.isFinite(n) && n > 0);
+  const globalAnimeLead = Number(settings?.notifications?.animeLeadMinutes);
+
+  for (const item of items || []) {
+    if (item.archived) continue;
+    if (item.type === 'problem') {
+      if (typeof item.snoozedUntil === 'number') consider(item.snoozedUntil);
+    } else if (item.type === 'task') {
+      if (item.done) continue;
+      if (typeof item.snoozedUntil === 'number') consider(item.snoozedUntil);
+      consider(item.dueAt);
+    } else if (item.type === 'anime' && Number.isFinite(item.nextAiringAt)) {
+      const leadMinutes = Number.isFinite(item.notifyLeadMinutes) ? item.notifyLeadMinutes : globalAnimeLead;
+      if (Number.isFinite(leadMinutes) && leadMinutes > 0) consider(item.nextAiringAt - leadMinutes * 60_000);
+      consider(item.nextAiringAt);
+    } else if (item.type === 'contest' && Number.isFinite(item.startAt) && item.startAt > nowMs) {
+      if (item.starred || remindAll) {
+        for (const leadMinutes of contestLeads) consider(item.startAt - leadMinutes * 60_000);
+      }
+      consider(item.startAt);
+    }
+  }
+
+  return Math.max(nowMs + MIN_ALARM_DELAY_MS, earliest);
 }
 
 /** Inverse of notificationId → { type, itemId, key }, or null if not ours. */

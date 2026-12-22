@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { mapMedia } from '../src/api/anilist.js';
 import { notificationsToFire } from '../src/core/notify.js';
 import { itemsDueToday } from '../src/core/due.js';
@@ -127,5 +127,49 @@ describe('relativeInLabel', () => {
     expect(relativeInLabel(NOW + 3 * 3600_000 + 30 * 60_000, NOW)).toBe('in 3h 30m');
     expect(relativeInLabel(NOW + 2 * DAY, NOW)).toBe('in 2d');
     expect(relativeInLabel(NOW - 5, NOW)).toBe('now');
+  });
+});
+
+describe('anime module dedup & partial errors', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('prevents duplicate active entries for the same anilistId and propagates partial batch errors', async () => {
+    const areas = { local: new Map(), sync: new Map() };
+    const area = (map) => ({
+      async get(key) { return map.has(key) ? { [key]: structuredClone(map.get(key)) } : {}; },
+      async set(obj) { for (const [k, v] of Object.entries(obj)) map.set(k, structuredClone(v)); },
+    });
+    vi.stubGlobal('chrome', {
+      storage: { local: area(areas.local), sync: area(areas.sync), onChanged: { addListener() {} } },
+    });
+    let calls = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      calls++;
+      // Call 1: addAnime immediate schedule fetch (dup returns early without fetching).
+      // Call 2: batch fails (404). Call 3: fallback succeeds for 101. Call 4: fallback 404 for 999.
+      if (calls === 1) return { ok: true, status: 200, json: async () => ({ data: { Media: { id: 101, nextAiringEpisode: { episode: 2, airingAt: Math.floor(NOW / 1000) + 3600 } } } }) };
+      if (calls === 2) return { ok: false, status: 404, json: async () => ({}) };
+      if (calls === 3) return { ok: true, status: 200, json: async () => ({ data: { Media: { id: 101, nextAiringEpisode: { episode: 3, airingAt: Math.floor(NOW / 1000) + 7200 } } } }) };
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    vi.resetModules();
+    const store = await import('../src/storage/storage.js');
+    const mod = await import('../src/modules/anime.js');
+    await store.init();
+
+    const first = await mod.addAnime({ anilistId: 101, title: 'Show A', siteUrl: 'https://anilist.co/anime/101' });
+    const dup = await mod.addAnime({ anilistId: 101, title: 'Show A', siteUrl: 'https://anilist.co/anime/101' });
+    expect(dup.id).toBe(first.id);
+    expect(store.getSnapshot().items.filter((i) => i.type === 'anime')).toHaveLength(1);
+
+    await store.addItem({
+      id: 'bad-anime', type: 'anime', title: 'Deleted Show', anilistId: 999, archived: false,
+      nextEpisode: null, nextAiringAt: null, lastRefreshedAt: null, notifyLeadMinutes: null,
+    });
+    const res = await mod.refreshAiringSchedules(NOW);
+    expect(res.ok).toBe(false);
+    expect(res.updated).toBe(1);
+    expect(res.error).toBe('HTTP 404');
   });
 });

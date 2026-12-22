@@ -1,6 +1,9 @@
 // Dev-only demo data + chrome.* stub for the preview pages. Installed BEFORE
 // the module scripts run, so the real extension code renders unmodified.
 (function () {
+  if (window.location.pathname.includes('popup-preview')) {
+    document.documentElement.classList.add('preview-popup-stage');
+  }
   const MIN = 60_000;
   const HOUR = 3_600_000;
   const DAY = 86_400_000;
@@ -79,13 +82,31 @@
       createdAt: now - 6 * DAY, updatedAt: now - 6 * DAY, notes: '',
       dueAt: now - 20 * HOUR, hasTime: true, done: false, doneAt: null, snoozedUntil: null,
     },
+    {
+      id: 'demo-t3', type: 'task', title: 'Renew gym membership', archived: false,
+      createdAt: now - DAY, updatedAt: now - DAY, notes: 'Check annual discount',
+      dueAt: sodMs + 2 * DAY + 10 * HOUR, hasTime: false, done: false, doneAt: null, snoozedUntil: null,
+    },
+    {
+      id: 'demo-c3', type: 'contest', title: 'Biweekly Contest 148', archived: false,
+      createdAt: now - DAY, updatedAt: now - HOUR, platform: 'leetcode', externalId: 'biweekly-contest-148',
+      url: 'https://leetcode.com/contest/biweekly-contest-148/', startAt: sodMs + 2 * DAY + 20 * HOUR,
+      durationSeconds: 5400, starred: true,
+    },
+    {
+      id: 'demo-a3', type: 'anime', title: 'Solo Leveling Season 2', archived: false,
+      createdAt: now - 10 * DAY, updatedAt: now - 30 * MIN, anilistId: 176496,
+      siteUrl: 'https://anilist.co/anime/176496', coverImage: null,
+      nextEpisode: 7, nextAiringAt: sodMs + 3 * DAY + 21 * HOUR, lastRefreshedAt: now - 30 * MIN, notifyLeadMinutes: null,
+    },
   ];
 
   const settings = {
     schemaVersion: 1,
+    theme: 'system',
     globalLadder: [1, 3, 7, 14, 30],
     platforms: { codeforces: true, leetcode: true },
-    notifications: { animeLeadMinutes: 10, contestLeadMinutes: [1440, 30], remindAllContests: false },
+    notifications: { animeLeadMinutes: 10, contestLeadMinutes: [1440, 30], remindAllContests: false, snoozeMinutes: 60 },
     digest: {
       enabled: true, time: '08:00',
       sections: { problems: true, anime: true, contests: true, habits: true, tasks: true },
@@ -93,12 +114,12 @@
     },
   };
 
-  // Persist across page navigations within this tab (sessionStorage), so
-  // adds/edits survive moving between preview pages — like the real extension.
+  // Persist across tabs/navigations in preview (localStorage), so opening
+  // digest/quickadd in a new tab shares the exact same preview state & theme.
   const STORE_KEY = 'remindr-preview-storage-v1';
   let saved = null;
   try {
-    saved = JSON.parse(sessionStorage.getItem(STORE_KEY) || 'null');
+    saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
   } catch {}
 
   const areas = {
@@ -119,37 +140,76 @@
     areas.sync.set('remindr.settings', settings);
   }
 
+  const changeListeners = new Set();
+
   function persist() {
     try {
-      sessionStorage.setItem(
+      localStorage.setItem(
         STORE_KEY,
         JSON.stringify({ local: Object.fromEntries(areas.local), sync: Object.fromEntries(areas.sync) }),
       );
     } catch {}
   }
 
-  const area = (map) => ({
+  const area = (map, areaName) => ({
     async get(key) {
       return map.has(key) ? { [key]: structuredClone(map.get(key)) } : {};
     },
     async set(obj) {
-      for (const [k, v] of Object.entries(obj)) map.set(k, structuredClone(v));
+      const changes = {};
+      for (const [k, v] of Object.entries(obj)) {
+        const oldValue = map.has(k) ? structuredClone(map.get(k)) : undefined;
+        const newValue = structuredClone(v);
+        map.set(k, newValue);
+        changes[k] = { oldValue, newValue };
+      }
       persist();
+      for (const fn of changeListeners) {
+        try {
+          fn(changes, areaName);
+        } catch {}
+      }
     },
   });
 
+  const PREVIEW_PAGES = {
+    'src/ui/popup/popup.html': 'popup-preview.html',
+    'src/ui/options/options.html': 'options-preview.html',
+    'src/ui/digest/digest.html': 'digest-preview.html',
+    'src/ui/quickadd/quickadd.html': 'quickadd-preview.html',
+  };
+
   window.chrome = {
-    storage: { local: area(areas.local), sync: area(areas.sync), onChanged: { addListener() {} } },
+    storage: {
+      local: area(areas.local, 'local'),
+      sync: area(areas.sync, 'sync'),
+      onChanged: {
+        addListener(fn) { changeListeners.add(fn); },
+        removeListener(fn) { changeListeners.delete(fn); },
+      },
+    },
     runtime: {
-      getURL: (p) => '../' + p,
+      getURL(p) {
+        const [path, query] = String(p || '').split('?');
+        const mapped = PREVIEW_PAGES[path];
+        if (mapped) return query ? `${mapped}?${query}` : mapped;
+        return '../' + p;
+      },
       openOptionsPage() {
         window.location.assign('options-preview.html');
       },
+      sendMessage(msg, cb) {
+        if (cb) setTimeout(() => cb({ ok: true, results: {} }), 350);
+      },
       lastError: null,
     },
-    tabs: { create(o) { window.open(o.url, '_blank'); }, get: async () => ({}) },
+    tabs: {
+      create(o) { window.open(o.url, '_blank'); },
+      get: async () => ({}),
+      query: async () => [{ title: 'Two Sum - LeetCode', url: 'https://leetcode.com/problems/two-sum/' }],
+    },
     action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
-    alarms: { getAll: async () => [], create() {} },
+    alarms: { getAll: async () => [], create() {}, clear: async () => true },
     contextMenus: { create() {} },
     notifications: { create(o, cb) { cb && cb(); }, clear(o, cb) { cb && cb(); } },
   };

@@ -11,7 +11,6 @@
 import * as store from '../storage/storage.js';
 import { planImport, problemKeyFromUrl, SOLVED_PLATFORMS } from '../core/auto-import.js';
 import { systemTz } from '../core/time.js';
-import { recordSource } from '../api/cache.js';
 import { fetchLeetcodeSolved, fetchLeetcodeDifficulties } from '../api/leetcode.js';
 import { fetchCodeforcesSolved } from '../api/codeforces.js';
 import { fetchGfgSolved } from '../api/gfg.js';
@@ -50,50 +49,75 @@ async function withLeetcodeDifficulties(solves, handle, nowMs, tz) {
 }
 
 /**
- * Sync every platform that has a handle (or just `only`). One dead source
+ * Sync every platform that has a handle (or just `only`) in parallel, then
+ * commit all successful plans in a single storage write. One dead source
  * never blocks the others. Returns {platform: {ok, added, reviewed, error}}.
  */
 export async function syncSolved(nowMs = Date.now(), { only } = {}) {
   await store.init();
   const tz = systemTz();
   const handles = store.getSnapshot().settings.autoImport || {};
+  const targets = SOLVED_PLATFORMS
+    .filter((p) => (!only || only === p) && String(handles[p] || '').trim())
+    .map((platform) => ({ platform, handle: String(handles[platform]).trim() }));
+
+  if (!targets.length) return {};
+
+  const fetched = await Promise.all(
+    targets.map(async ({ platform, handle }) => {
+      const res = await FETCHERS[platform](handle);
+      if (!res.ok) return { platform, handle, ok: false, error: res.error };
+      let solves = res.solves;
+      if (platform === 'leetcode') solves = await withLeetcodeDifficulties(solves, handle, nowMs, tz);
+      return { platform, handle, ok: true, solves };
+    }),
+  );
+
   const results = {};
+  const cacheUpdates = {};
+  const ready = [];
+  const fetchedAt = Date.now();
 
-  for (const platform of SOLVED_PLATFORMS) {
-    if (only && only !== platform) continue;
-    const handle = String(handles[platform] || '').trim();
-    if (!handle) continue;
-
-    const res = await FETCHERS[platform](handle); // eslint-disable-line no-await-in-loop
-    if (!res.ok) {
-      await recordSource(cacheKeyFor(platform), false, res.error);
-      results[platform] = { ok: false, added: 0, reviewed: 0, error: res.error };
-      continue;
+  for (const entry of fetched) {
+    if (!entry.ok) {
+      cacheUpdates[cacheKeyFor(entry.platform)] = { fetchedAt, ok: false, error: entry.error || 'failed' };
+      results[entry.platform] = { ok: false, added: 0, reviewed: 0, error: entry.error };
+    } else {
+      ready.push(entry);
     }
-
-    let solves = res.solves;
-    if (platform === 'leetcode') solves = await withLeetcodeDifficulties(solves, handle, nowMs, tz);
-
-    const summary = await store.mutate((d) => {
-      const plan = planImport({
-        items: d.items,
-        solves,
-        ...syncContext(d, platform, handle),
-        globalLadder: d.settings.globalLadder,
-        nowMs,
-        tz,
-      });
-      d.items.push(...plan.newItems);
-      for (const { itemId, patch } of plan.reviews) {
-        const item = d.items.find((i) => i.id === itemId);
-        if (item) Object.assign(item, patch, { updatedAt: nowMs });
-      }
-      d.state.solvedSync = { ...(d.state.solvedSync || {}), [platform]: { handle, cursor: plan.cursor } };
-      return { added: plan.newItems.length, reviewed: plan.reviews.length };
-    });
-    await recordSource(cacheKeyFor(platform), true, null);
-    results[platform] = { ok: true, ...summary };
   }
+
+  if (ready.length) {
+    const summaries = await store.mutate((d) => {
+      const out = {};
+      const nextSolvedSync = { ...(d.state.solvedSync || {}) };
+      for (const { platform, handle, solves } of ready) {
+        const plan = planImport({
+          items: d.items,
+          solves,
+          ...syncContext(d, platform, handle),
+          globalLadder: d.settings.globalLadder,
+          nowMs,
+          tz,
+        });
+        d.items.push(...plan.newItems);
+        for (const { itemId, patch } of plan.reviews) {
+          const item = d.items.find((i) => i.id === itemId);
+          if (item) Object.assign(item, patch, { updatedAt: nowMs });
+        }
+        nextSolvedSync[platform] = { handle, cursor: plan.cursor };
+        out[platform] = { added: plan.newItems.length, reviewed: plan.reviews.length };
+      }
+      d.state.solvedSync = nextSolvedSync;
+      return out;
+    });
+    for (const { platform } of ready) {
+      cacheUpdates[cacheKeyFor(platform)] = { fetchedAt, ok: true, error: null };
+      results[platform] = { ok: true, ...summaries[platform] };
+    }
+  }
+
+  await store.setCacheSources(cacheUpdates);
   return results;
 }
 

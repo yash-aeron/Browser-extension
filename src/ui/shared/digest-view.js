@@ -3,18 +3,34 @@
 
 import { formatTimeMs, relativeInLabel } from '../../core/time.js';
 import { scheduleLabel } from '../../core/habits.js';
-import { el } from './dom.js';
+import { el, safeHref } from './dom.js';
 import { icon } from './icons.js';
 
 const ACCENTS = {
+  problem: 'var(--c-problem)',
   problems: 'var(--c-problem)',
   anime: 'var(--c-anime)',
+  contest: 'var(--c-contest)',
   contests: 'var(--c-contest)',
+  habit: 'var(--c-habit)',
   habits: 'var(--c-habit)',
+  task: 'var(--c-task)',
   tasks: 'var(--c-task)',
 };
 
-function row(entry) {
+const SOFT_ACCENTS = {
+  problem: 'var(--c-problem-soft)',
+  problems: 'var(--c-problem-soft)',
+  anime: 'var(--c-anime-soft)',
+  contest: 'var(--c-contest-soft)',
+  contests: 'var(--c-contest-soft)',
+  habit: 'var(--c-habit-soft)',
+  habits: 'var(--c-habit-soft)',
+  task: 'var(--c-task-soft)',
+  tasks: 'var(--c-task-soft)',
+};
+
+function row(entry, now) {
   const item = entry.item;
   let time = '';
   let href = null;
@@ -23,22 +39,22 @@ function row(entry) {
   switch (item.type) {
     case 'problem':
       time = formatTimeMs(item.dueAt);
-      href = item.url || null;
+      href = safeHref(item.url);
       sub = `${item.platform}${item.difficulty !== 'none' ? ' · ' + item.difficulty : ''}${entry.overdue ? ' · overdue' : ''}`;
       break;
     case 'anime':
       time = formatTimeMs(entry.airAt);
-      href = item.siteUrl || null;
-      sub = `EP ${item.nextEpisode ?? '?'} · ${relativeInLabel(entry.airAt, Date.now())}`;
+      href = safeHref(item.siteUrl);
+      sub = `EP ${item.nextEpisode ?? '?'} · ${relativeInLabel(entry.airAt, now)}`;
       break;
     case 'contest':
       time = formatTimeMs(item.startAt);
-      href = item.url || null;
+      href = safeHref(item.url);
       sub = `${item.platform}${item.starred ? ' · ★' : ''}`;
       break;
     case 'habit':
       time = '—';
-      sub = `${scheduleLabel(item.schedule) || 'habit'}${item.streak ? ` · 🔥 ${item.streak}` : ''}${entry.doneToday ? ' · done ✓' : ''}`;
+      sub = `${scheduleLabel(item.schedule) || 'habit'}${item.streak ? ` · 🔥 ${item.streak}` : ''}${entry.doneToday ? ' · done' : ''}`;
       break;
     case 'task':
       time = item.hasTime ? formatTimeMs(item.dueAt) : 'all day';
@@ -48,16 +64,24 @@ function row(entry) {
 
   const title = href
     ? el('a', { href, target: '_blank', rel: 'noreferrer', text: item.title })
-    : el('span', { class: 'title-plain', text: item.title });
+    : el('span', { text: item.title });
+  const accent = ACCENTS[item.type] || 'var(--accent)';
+  const isOverdue = !!(entry.overdue || entry.state === 'overdue');
+
   return el(
     'div',
     {
-      class: `digest-row${entry.overdue || entry.state === 'overdue' ? ' overdue' : ''}`,
-      style: `--type: ${ACCENTS[item.type] || 'var(--accent)'}`,
+      class: `digest-row${isOverdue ? ' overdue' : ''}`,
+      style: `--type: ${isOverdue ? 'var(--c-danger)' : accent}`,
     },
+    el('span', { class: 'digest-marker' }),
     el('span', { class: 'digest-time', text: time }),
-    el('span', { class: 'digest-title' }, title),
-    sub ? el('span', { class: 'muted', text: sub }) : null,
+    el(
+      'div',
+      { class: 'digest-main' },
+      el('span', { class: 'digest-title' }, title),
+      sub ? el('span', { class: 'digest-sub', text: sub }) : null,
+    ),
   );
 }
 
@@ -69,55 +93,81 @@ const LABELS = [
   ['tasks', 'Tasks & deadlines', 'task'],
 ];
 
-function section(label, iconName, entries, accent, extraClass = '') {
+function section(label, iconName, entries, accent, softAccent, now, extraClass = '') {
   return el(
     'div',
-    { class: `section ${extraClass}`.trim(), style: `--type: ${accent}` },
+    { class: `digest-section ${extraClass}`.trim(), style: `--type: ${accent}; --type-soft: ${softAccent}` },
     el(
       'div',
-      { class: `section-head ${extraClass}`.trim() },
+      { class: `digest-section-head ${extraClass}`.trim() },
       icon(iconName),
       el('span', { text: label }),
       el('span', { class: 'count', text: String(entries.length) }),
     ),
-    ...entries.map(row),
+    el('div', { class: 'digest-list' }, ...entries.map((e) => row(e, now))),
   );
 }
 
-export function renderDigestInto(container, digest) {
-  const blocks = [el('p', { class: 'digest-summary' }, digest.summary)];
+export function renderDigestInto(container, digest, { onOpenFull, compact = false } = {}) {
+  const now = Date.now();
+  const wrapper = el('div', { class: compact ? 'digest-wrap digest-compact' : 'digest-wrap' });
 
-  const overdueCount = digest.overdue.problems.length + digest.overdue.tasks.length;
-  if (overdueCount) {
+  const summaryRow = el(
+    'div',
+    { class: 'digest-summary-row' },
+    el('p', { class: 'digest-summary' }, icon('digest'), el('span', { text: digest.summary })),
+    onOpenFull
+      ? el(
+          'button',
+          { class: 'btn', type: 'button', onclick: onOpenFull, title: 'Open full digest page' },
+          'Full view',
+          icon('external'),
+        )
+      : null,
+  );
+
+  const blocks = [summaryRow];
+
+  // View-layer dedup: overdue items appear once under Overdue, not twice.
+  const overdueEntries = [...digest.overdue.problems, ...digest.overdue.tasks];
+  const overdueIds = new Set(overdueEntries.map((e) => e.item.id));
+  if (overdueEntries.length) {
     blocks.push(
-      section(
-        'Overdue',
-        'task',
-        [...digest.overdue.problems, ...digest.overdue.tasks],
-        'var(--c-danger)',
-        'overdue',
-      ),
+      section('Overdue', 'alert', overdueEntries, 'var(--c-danger)', 'var(--c-danger-soft)', now, 'overdue'),
     );
   }
 
   let pushed = false;
   for (const [key, label, iconName] of LABELS) {
-    const entries = digest.sections[key];
-    if (!entries?.length) continue;
+    const raw = digest.sections[key];
+    if (!raw?.length) continue;
+    const entries = key === 'problems' || key === 'tasks' ? raw.filter((e) => !overdueIds.has(e.item.id)) : raw;
+    if (!entries.length) continue;
     pushed = true;
-    blocks.push(section(label, iconName, entries, ACCENTS[key]));
+    blocks.push(section(label, iconName, entries, ACCENTS[key], SOFT_ACCENTS[key], now));
   }
-  if (!pushed) blocks.push(el('p', { class: 'muted', text: 'Nothing due today. 🎉' }));
+  if (!pushed && !overdueEntries.length) {
+    blocks.push(el('div', { class: 'digest-empty', text: 'Nothing due today.' }));
+  }
 
-  blocks.push(el('h2', {}, 'Tomorrow', el('span', { class: 'muted', text: digest.tomorrow.summary })));
+  blocks.push(
+    el(
+      'div',
+      { class: 'digest-tomorrow-head' },
+      el('span', { text: 'Tomorrow' }),
+      el('span', { class: 'muted', text: digest.tomorrow.summary }),
+    ),
+  );
+
   let tm = false;
   for (const [key, label, iconName] of LABELS) {
     const entries = digest.tomorrow.sections[key];
     if (!entries?.length) continue;
     tm = true;
-    blocks.push(section(label, iconName, entries, ACCENTS[key]));
+    blocks.push(section(label, iconName, entries, ACCENTS[key], SOFT_ACCENTS[key], now));
   }
-  if (!tm) blocks.push(el('p', { class: 'muted', text: 'Nothing scheduled.' }));
+  if (!tm) blocks.push(el('div', { class: 'digest-empty', text: 'Nothing scheduled for tomorrow.' }));
 
-  container.replaceChildren(...blocks);
+  wrapper.replaceChildren(...blocks);
+  container.replaceChildren(wrapper);
 }

@@ -1,31 +1,81 @@
 import * as store from '../../storage/storage.js';
-import { normalizeSettings, validateItem, ITEM_TYPES } from '../../core/schema.js';
+import { normalizeSettings, validateItem, sanitizeUrl, DIFFICULTIES } from '../../core/schema.js';
 import { parseLadderInput } from '../../modules/problems.js';
 import { formatDateTimeMs } from '../../core/time.js';
 import { scheduleLabel } from '../../core/habits.js';
-import { normalizeHandle, SOLVED_PLATFORMS } from '../../core/auto-import.js';
+import { normalizeHandle, problemKeyFromUrl, SOLVED_PLATFORMS } from '../../core/auto-import.js';
 import { syncSolved, cacheKeyFor } from '../../modules/solved-sync.js';
 import { lastUpdatedLabel } from '../../api/cache.js';
 import { snoozeMinutes } from '../../core/notify.js';
 import { el } from '../shared/dom.js';
+import { icon } from '../shared/icons.js';
+import { applyTheme } from '../shared/theme.js';
+
+const PAGE_SIZE = 40;
 
 const saved = document.getElementById('saved');
+const itemMsg = document.getElementById('itemMsg');
 let savedTimer = null;
-function flashSaved() {
-  saved.textContent = 'Saved ✓';
+let lastSavedItemId = null;
+let itemSavedTimer = null;
+
+function flashSaved(text = 'Saved ✓') {
+  saved.textContent = text;
   saved.classList.add('show');
   clearTimeout(savedTimer);
-  savedTimer = setTimeout(() => saved.classList.remove('show'), 1500);
+  savedTimer = setTimeout(() => saved.classList.remove('show'), 1800);
 }
 
-await store.init();
-const snap = store.getSnapshot();
+function setItemMsg(text, kind = '') {
+  itemMsg.textContent = text;
+  itemMsg.className = `msg ${kind}`;
+}
 
-// ---- settings binding: every control auto-saves (debounced) ----
+// Header & sidebar icons
+document.getElementById('brandIcon').append(icon('bell'));
+document.getElementById('openDigest').prepend(icon('digest'));
+document.getElementById('openAdd').prepend(icon('plus'));
+
+const NAV_ICONS = {
+  general: 'gear',
+  autoimport: 'sync',
+  notifications: 'bell',
+  digest: 'digest',
+  items: 'problem',
+  backup: 'archive',
+};
+const navButtons = [...document.querySelectorAll('#sidebar .nav-btn')];
+const panelViews = [...document.querySelectorAll('[data-panel-view]')];
+
+for (const btn of navButtons) {
+  btn.prepend(icon(NAV_ICONS[btn.dataset.panel] || 'gear'));
+  btn.addEventListener('click', () => setPanel(btn.dataset.panel));
+}
+
+function setPanel(name) {
+  for (const b of navButtons) b.classList.toggle('active', b.dataset.panel === name);
+  for (const p of panelViews) p.hidden = p.dataset.panelView !== name;
+}
+
+document.getElementById('openDigest').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('src/ui/digest/digest.html') });
+});
+document.getElementById('openAdd').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('src/ui/quickadd/quickadd.html') });
+});
+
+await store.init();
+applyTheme(store.getSnapshot().settings.theme);
+
+// ---- settings binding (scoped strictly to #settingsRoot) ----
+const handleInput = (platform) => document.querySelector(`input[data-platform="${platform}"]`);
+const statusEl = (platform) => handleInput(platform).parentElement.querySelector('.sync-status');
+const lastResults = {};
+
 let saveTimer = null;
 function queueSettingsSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveSettings, 400);
+  saveTimer = setTimeout(saveSettings, 350);
 }
 
 function saveSettings() {
@@ -43,15 +93,19 @@ function saveSettings() {
   for (const platform of SOLVED_PLATFORMS) {
     const input = handleInput(platform);
     autoImport[platform] = normalizeHandle(platform, input.value);
-    input.value = autoImport[platform]; // show the extracted handle if a URL was pasted
+    input.value = autoImport[platform];
   }
   const changedHandles = SOLVED_PLATFORMS.filter((p) => autoImport[p] && autoImport[p] !== (before[p] || ''));
 
   const snoozeInput = document.getElementById('snoozeMinutes');
   const snooze = snoozeMinutes({ notifications: { snoozeMinutes: snoozeInput.value } });
-  snoozeInput.value = snooze; // show the clamped value (5–1440)
+  snoozeInput.value = snooze;
+
+  const theme = document.getElementById('themeSelect').value;
+  applyTheme(theme);
 
   const patch = {
+    theme,
     autoImport,
     globalLadder: ladder || [],
     platforms: {
@@ -79,16 +133,17 @@ function saveSettings() {
     .patchSettings(patch)
     .then(() => {
       flashSaved();
-      renderItems(); // ladder changes affect problem stage display
+      renderItems();
       renderSyncStatus();
-      // A new or changed username syncs right away (first sync imports history).
       for (const platform of changedHandles) void runSync(platform);
     })
-    .catch((err) => (saved.textContent = `Save failed: ${err.message}`));
+    .catch((err) => flashSaved(`Save failed: ${err.message}`));
 }
 
-function bindSettingsForm() {
+function populateSettingsForm() {
   const s = store.getSnapshot().settings;
+  applyTheme(s.theme);
+  document.getElementById('themeSelect').value = s.theme || 'system';
   document.getElementById('ladder').value = s.globalLadder.join(', ');
   document.getElementById('pfCodeforces').checked = s.platforms.codeforces;
   document.getElementById('pfLeetcode').checked = s.platforms.leetcode;
@@ -104,16 +159,17 @@ function bindSettingsForm() {
     box.checked = !!s.digest.sections[box.value];
   }
   for (const platform of SOLVED_PLATFORMS) handleInput(platform).value = s.autoImport?.[platform] || '';
-  for (const input of document.querySelectorAll('section input, section select')) {
-    input.addEventListener('change', queueSettingsSave);
+}
+
+function bindSettingsForm() {
+  populateSettingsForm();
+  // Scoped strictly to #settingsRoot so #importFile and item editors never trigger settings save.
+  for (const ctrl of document.querySelectorAll('#settingsRoot input, #settingsRoot select')) {
+    ctrl.addEventListener('change', queueSettingsSave);
   }
 }
 
 // ---- solved-problem auto-import ----
-const handleInput = (platform) => document.querySelector(`input[data-platform="${platform}"]`);
-const statusEl = (platform) => handleInput(platform).parentElement.querySelector('.sync-status');
-const lastResults = {}; // platform → result of the last sync run from this page
-
 function renderSyncStatus() {
   const snap = store.getSnapshot();
   for (const platform of SOLVED_PLATFORMS) {
@@ -155,53 +211,58 @@ async function runSync(platform) {
 
 document.getElementById('syncNow').addEventListener('click', () => void runSync());
 
-// ---- items management ----
+// ---- items manager (searchable, filterable, paginated, full-width URL editor) ----
 const itemsRoot = document.getElementById('items');
-const TYPE_LABELS = { problem: 'Practice problems', anime: 'Anime', contest: 'Contests', habit: 'Habits', task: 'Tasks & deadlines' };
+const itemSearchInput = document.getElementById('itemSearch');
+const showArchivedBox = document.getElementById('showArchived');
+const showMoreWrap = document.getElementById('showMoreWrap');
+const showMoreBtn = document.getElementById('showMoreBtn');
 
-function renderItems() {
-  const items = store.getSnapshot().items;
-  document.getElementById('itemCount').textContent = String(items.length);
+let itemFilter = 'all';
+let itemSearch = '';
+let showArchived = false;
+let visibleLimit = PAGE_SIZE;
+const expandedIds = new Set();
 
-  const groups = Object.fromEntries(ITEM_TYPES.map((t) => [t, []]));
-  for (const item of items) (groups[item.type] ||= []).push(item);
+itemSearchInput.addEventListener('input', () => {
+  itemSearch = itemSearchInput.value.trim().toLowerCase();
+  visibleLimit = PAGE_SIZE;
+  renderItems();
+});
 
-  const blocks = [];
-  for (const type of ITEM_TYPES) {
-    const group = groups[type];
-    if (!group.length) continue;
-    blocks.push(el('div', { class: 'type-head', text: TYPE_LABELS[type] }));
-    blocks.push(...group.map(itemRow));
-  }
-  if (!blocks.length) {
-    itemsRoot.replaceChildren(el('div', { class: 'empty', text: 'No items yet — use the popup’s “+ Add” button.' }));
+showArchivedBox.addEventListener('change', () => {
+  showArchived = showArchivedBox.checked;
+  visibleLimit = PAGE_SIZE;
+  renderItems();
+});
+
+for (const pill of document.querySelectorAll('#itemFilters .filter-pill')) {
+  pill.addEventListener('click', () => {
+    itemFilter = pill.dataset.type;
+    visibleLimit = PAGE_SIZE;
+    document.querySelectorAll('#itemFilters .filter-pill').forEach((p) => p.classList.toggle('active', p === pill));
+    renderItems();
+  });
+}
+
+showMoreBtn.addEventListener('click', () => {
+  visibleLimit += PAGE_SIZE;
+  renderItems();
+});
+
+document.getElementById('clearDoneTasks').addEventListener('click', async () => {
+  const doneCount = store.getSnapshot().items.filter((i) => i.type === 'task' && i.done).length;
+  if (!doneCount) {
+    setItemMsg('No completed tasks to clear.');
     return;
   }
-  itemsRoot.replaceChildren(...blocks);
-}
-
-function itemRow(item) {
-  const titleInput = el('input', { type: 'text', value: item.title });
-  titleInput.addEventListener('change', () => update(item.id, { title: titleInput.value }));
-
-  const del = el('button', { class: 'btn btn-ghost', type: 'button', text: 'Delete', onclick: deleteItem });
-  async function deleteItem() {
-    if (!confirm(`Delete "${item.title}"?`)) return;
-    await store.removeItem(item.id);
-    renderItems();
-  }
-
-  const controls = [el('span', { class: 'chip', text: metaChip(item) }), ...typeControls(item)];
-
-  const row = el(
-    'div',
-    { class: `item${item.archived ? ' archived' : ''}` },
-    titleInput,
-    del,
-    el('div', { class: 'controls' }, ...controls),
-  );
-  return row;
-}
+  if (!confirm(`Delete ${doneCount} completed task${doneCount === 1 ? '' : 's'}?`)) return;
+  await store.mutate((d) => {
+    d.items = d.items.filter((i) => !(i.type === 'task' && i.done));
+  });
+  setItemMsg(`Cleared ${doneCount} completed task${doneCount === 1 ? '' : 's'}.`, 'ok');
+  renderItems();
+});
 
 function metaChip(item) {
   switch (item.type) {
@@ -212,7 +273,7 @@ function metaChip(item) {
     case 'contest':
       return formatDateTimeMs(item.startAt);
     case 'habit':
-      return scheduleLabel(item.schedule) || 'habit';
+      return scheduleLabel(item.schedule) || 'daily';
     case 'task':
       return (item.done ? 'done · ' : '') + formatDateTimeMs(item.dueAt);
     default:
@@ -220,27 +281,97 @@ function metaChip(item) {
   }
 }
 
-function typeControls(item) {
-  const out = [];
+function renderItems() {
+  const all = store.getSnapshot().items;
+  document.getElementById('navItemCount').textContent = String(all.length);
+
+  const filtered = all.filter((it) => {
+    if (!showArchived && it.archived) return false;
+    if (itemFilter !== 'all' && it.type !== itemFilter) return false;
+    if (itemSearch) {
+      const hay = `${it.title || ''} ${it.platform || ''} ${it.notes || ''} ${it.url || ''}`.toLowerCase();
+      if (!hay.includes(itemSearch)) return false;
+    }
+    return true;
+  });
+
+  document.getElementById('itemCount').textContent = `${filtered.length}${filtered.length !== all.length ? ` / ${all.length}` : ''}`;
+
+  if (!filtered.length) {
+    itemsRoot.replaceChildren(el('div', { class: 'empty', text: all.length ? 'No items match your filters.' : 'No items yet — add one from the popup.' }));
+    showMoreWrap.hidden = true;
+    return;
+  }
+
+  const slice = filtered.slice(0, visibleLimit);
+  itemsRoot.replaceChildren(...slice.map(itemRow));
+  const remaining = filtered.length - slice.length;
+  showMoreWrap.hidden = remaining <= 0;
+  if (remaining > 0) showMoreBtn.textContent = `Show more (${remaining} remaining)`;
+}
+
+function itemRow(item) {
+  const expanded = expandedIds.has(item.id);
+  const toggleExpand = () => {
+    if (expandedIds.has(item.id)) expandedIds.delete(item.id);
+    else expandedIds.add(item.id);
+    renderItems();
+  };
+
+  const head = el(
+    'div',
+    { class: 'item-head' },
+    el('button', { class: 'item-title-btn', type: 'button', text: item.title, onclick: toggleExpand, title: 'Click to edit' }),
+    lastSavedItemId === item.id ? el('span', { class: 'item-saved', text: 'Saved ✓' }) : null,
+    el('span', { class: 'chip', text: metaChip(item) }),
+    el('button', { class: 'btn', type: 'button', text: expanded ? 'Close' : 'Edit', onclick: toggleExpand }),
+  );
+
+  if (!expanded) {
+    return el('div', { class: `item${item.archived ? ' archived' : ''}` }, head);
+  }
+
+  const titleInput = el('input', { type: 'text', value: item.title });
+  titleInput.addEventListener('change', () => update(item.id, { title: titleInput.value.trim() || item.title }));
+
+  const fields = [el('div', { class: 'field-wide' }, el('label', { text: 'Title' }), titleInput)];
 
   if (item.type === 'problem') {
+    const urlInput = el('input', { type: 'url', value: item.url || '', placeholder: 'https://…' });
+    urlInput.addEventListener('change', () => update(item.id, { url: sanitizeUrl(urlInput.value) }));
+    fields.push(el('div', { class: 'field-wide' }, el('label', { text: 'URL' }), urlInput));
+
+    const diffSelect = el(
+      'select',
+      {},
+      ...DIFFICULTIES.map((d) => el('option', { value: d, text: d === 'none' ? '—' : d[0].toUpperCase() + d.slice(1), selected: item.difficulty === d })),
+    );
+    diffSelect.addEventListener('change', () => update(item.id, { difficulty: diffSelect.value }));
+    fields.push(el('div', {}, el('label', { text: 'Difficulty' }), diffSelect));
+
     const ladderInput = el('input', {
       type: 'text',
       value: item.ladder ? item.ladder.join(', ') : '',
       placeholder: `global (${store.getSnapshot().settings.globalLadder.join(', ')})`,
-      title: 'Custom ladder — blank uses the global ladder',
     });
     ladderInput.addEventListener('change', () => {
       const text = ladderInput.value.trim();
       const ladder = parseLadderInput(text);
       if (text && !ladder) {
-        alert('Ladder must be positive day counts, e.g. "1, 3, 7".');
+        setItemMsg('Ladder must be positive day counts, e.g. "1, 3, 7".', 'err');
         ladderInput.value = item.ladder ? item.ladder.join(', ') : '';
         return;
       }
+      setItemMsg('');
       update(item.id, { ladder });
     });
-    out.push(el('span', { text: 'ladder:' }), ladderInput);
+    fields.push(el('div', {}, el('label', { text: 'Custom ladder (days)' }), ladderInput));
+  }
+
+  if (item.type === 'problem' || item.type === 'task' || item.type === 'habit') {
+    const notesInput = el('input', { type: 'text', value: item.notes || '', placeholder: 'Optional notes' });
+    notesInput.addEventListener('change', () => update(item.id, { notes: notesInput.value }));
+    fields.push(el('div', { class: 'field-wide' }, el('label', { text: 'Notes' }), notesInput));
   }
 
   if (item.type === 'anime') {
@@ -250,37 +381,68 @@ function typeControls(item) {
       max: 720,
       value: item.notifyLeadMinutes ?? '',
       placeholder: 'default',
-      title: 'Lead time override in minutes — blank uses the global setting',
     });
     lead.addEventListener('change', () => {
       const v = lead.value === '' ? null : Math.max(1, Number(lead.value) || null);
       update(item.id, { notifyLeadMinutes: v });
     });
-    out.push(el('span', { text: 'lead:' }), lead, el('span', { text: 'min' }));
+    fields.push(el('div', {}, el('label', { text: 'Lead override (min)' }), lead));
   }
 
+  const toggles = [];
   if (item.type === 'contest') {
     const star = el('input', { type: 'checkbox' });
     star.checked = !!item.starred;
     star.addEventListener('change', () => update(item.id, { starred: star.checked }));
-    out.push(el('label', { class: 'check' }, star, 'starred'));
+    toggles.push(el('label', { class: 'check compact' }, star, 'Starred'));
   }
-
   const archived = el('input', { type: 'checkbox' });
   archived.checked = !!item.archived;
-  archived.addEventListener('change', () => update(item.id, { archived: archived.checked }).then(renderItems));
-  out.push(el('label', { class: 'check' }, archived, 'archived'));
+  archived.addEventListener('change', () => update(item.id, { archived: archived.checked }));
+  toggles.push(el('label', { class: 'check compact' }, archived, 'Archived'));
 
-  return out;
+  const delBtn = el('button', {
+    class: 'btn btn-danger',
+    type: 'button',
+    text: 'Delete',
+    onclick: async () => {
+      if (!confirm(`Delete "${item.title}"?`)) return;
+      expandedIds.delete(item.id);
+      await store.removeItem(item.id);
+      flashSaved('Deleted');
+      renderItems();
+    },
+  });
+
+  return el(
+    'div',
+    { class: `item${item.archived ? ' archived' : ''}` },
+    head,
+    el(
+      'div',
+      { class: 'item-details' },
+      el('div', { class: 'item-details-grid' }, ...fields),
+      el('div', { class: 'item-details-foot' }, el('div', { class: 'check-row' }, ...toggles), delBtn),
+    ),
+  );
 }
 
 async function update(id, patch) {
   await store.updateItem(id, patch);
+  lastSavedItemId = id;
+  clearTimeout(itemSavedTimer);
+  itemSavedTimer = setTimeout(() => {
+    lastSavedItemId = null;
+    renderItems();
+  }, 2000);
   flashSaved();
   renderItems();
 }
 
-// ---- import / export ----
+// ---- backup & restore (Merge vs Replace all) ----
+let importMode = 'merge';
+const importFile = document.getElementById('importFile');
+
 document.getElementById('exportBtn').addEventListener('click', () => {
   const snap = store.getSnapshot();
   const payload = {
@@ -299,9 +461,16 @@ document.getElementById('exportBtn').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 });
 
-document.getElementById('importBtn').addEventListener('click', () => document.getElementById('importFile').click());
+document.getElementById('importMergeBtn').addEventListener('click', () => {
+  importMode = 'merge';
+  importFile.click();
+});
+document.getElementById('importReplaceBtn').addEventListener('click', () => {
+  importMode = 'replace';
+  importFile.click();
+});
 
-document.getElementById('importFile').addEventListener('change', async (e) => {
+importFile.addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
   e.target.value = '';
   if (!file) return;
@@ -312,21 +481,57 @@ document.getElementById('importFile').addEventListener('change', async (e) => {
     const incoming = Array.isArray(data.items) ? data.items : [];
     const valid = [];
     const skipped = [];
-    for (const it of incoming) {
-      const v = validateItem(it);
-      if (v.ok) valid.push(it);
-      else skipped.push(`${it?.title || it?.id || '(untitled)'}: ${v.errors.join('; ')}`);
+    for (const raw of incoming) {
+      const v = validateItem(raw);
+      if (!v.ok) {
+        skipped.push(`${raw?.title || raw?.id || '(untitled)'}: ${v.errors.join('; ')}`);
+        continue;
+      }
+      const clean = { ...raw };
+      if ('url' in clean) clean.url = sanitizeUrl(clean.url);
+      if ('siteUrl' in clean) clean.siteUrl = sanitizeUrl(clean.siteUrl);
+      valid.push(clean);
     }
-    const settings = normalizeSettings(data.settings);
-    const answer = confirm(
-      `Import ${valid.length} items${skipped.length ? ` (skipping ${skipped.length} invalid)` : ''}?\n\nThis REPLACES all current Remindr data.`,
-    );
-    if (!answer) return;
-    await store.mutate((d) => {
-      d.items = valid;
-      d.settings = settings;
-    });
-    report.textContent = `Imported ${valid.length} items ✓${skipped.length ? ` — skipped: ${skipped.join(' | ')}` : ''}`;
+
+    if (importMode === 'replace') {
+      const settings = normalizeSettings(data.settings);
+      const ok = confirm(
+        `Replace ALL current Remindr data with ${valid.length} item${valid.length === 1 ? '' : 's'}${skipped.length ? ` (skipping ${skipped.length} invalid)` : ''}?`,
+      );
+      if (!ok) return;
+      await store.mutate((d) => {
+        d.items = valid;
+        d.settings = settings;
+      });
+      report.textContent = `Replaced with ${valid.length} items ✓${skipped.length ? ` — skipped: ${skipped.join(' | ')}` : ''}`;
+      report.classList.add('ok');
+      populateSettingsForm();
+    } else {
+      const added = await store.mutate((d) => {
+        const ids = new Set(d.items.map((i) => i.id));
+        const probKeys = new Set(
+          d.items.filter((i) => i.type === 'problem').map((i) => problemKeyFromUrl(i.url)).filter(Boolean),
+        );
+        let count = 0;
+        for (const it of valid) {
+          if (ids.has(it.id)) continue;
+          if (it.type === 'problem') {
+            const pk = problemKeyFromUrl(it.url);
+            if (pk && probKeys.has(pk)) continue;
+            if (pk) probKeys.add(pk);
+          }
+          d.items.push(it);
+          ids.add(it.id);
+          count++;
+        }
+        return count;
+      });
+      const dupes = valid.length - added;
+      report.textContent = `Merged ${added} new item${added === 1 ? '' : 's'}${dupes ? ` (${dupes} duplicate${dupes === 1 ? '' : 's'} skipped)` : ''}${skipped.length ? ` · ${skipped.length} invalid skipped` : ''} ✓`;
+      report.classList.add('ok');
+    }
+
+    renderSyncStatus();
     renderItems();
   } catch (err) {
     report.textContent = `Import failed: ${err.message}`;
@@ -338,3 +543,8 @@ document.getElementById('importFile').addEventListener('change', async (e) => {
 bindSettingsForm();
 renderItems();
 renderSyncStatus();
+store.subscribe(() => {
+  applyTheme(store.getSnapshot().settings.theme);
+  renderSyncStatus();
+  renderItems();
+});

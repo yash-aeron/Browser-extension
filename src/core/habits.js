@@ -58,7 +58,30 @@ export function streakAfter(habit, todayKey) {
   }
 
   const streak = (continues ? habit.streak || 0 : 0) + 1;
-  return { streak, bestStreak: Math.max(habit.bestStreak || 0, streak), lastDoneDate: todayKey };
+  return {
+    streak,
+    bestStreak: Math.max(habit.bestStreak || 0, streak),
+    lastDoneDate: todayKey,
+    prevStreak: habit.streak || 0,
+    prevBestStreak: habit.bestStreak || 0,
+    prevLastDoneDate: habit.lastDoneDate ?? null,
+  };
+}
+
+/**
+ * Undo a check-in made on `todayKey`, restoring the previous streak state.
+ * Returns null if the habit wasn't completed on `todayKey`.
+ */
+export function undoStreak(habit, todayKey) {
+  if (habit.lastDoneDate !== todayKey) return null;
+  return {
+    streak: habit.prevStreak ?? Math.max(0, (habit.streak || 1) - 1),
+    bestStreak: habit.prevBestStreak ?? (habit.bestStreak || 0),
+    lastDoneDate: habit.prevLastDoneDate ?? null,
+    prevStreak: null,
+    prevBestStreak: null,
+    prevLastDoneDate: null,
+  };
 }
 
 /** Short human label for a schedule: 'daily' · 'Mon, Wed, Fri' · 'every 3d'. */

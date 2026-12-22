@@ -18,6 +18,11 @@ function chunk(arr, size) {
 
 /** Add a mapped search result (or hand-built shape) to the watchlist. */
 export async function addAnime(mapped) {
+  const existing = store
+    .getSnapshot()
+    .items.find((i) => i.type === 'anime' && !i.archived && i.anilistId === mapped.anilistId);
+  if (existing) return existing;
+
   const item = createAnime({
     title: mapped.title,
     anilistId: mapped.anilistId,
@@ -63,26 +68,26 @@ export async function refreshAiringSchedules(nowMs = Date.now()) {
   const byAnilistId = new Map();
   for (const batch of chunk(items, 25)) {
     const res = await fetchNextAiringBatch(batch.map((i) => i.anilistId));
-    if (!res.ok) {
-      error = error || res.error;
-      continue;
-    }
+    if (res.error) error = error || res.error;
+    if (!res.ok) continue;
     for (const [id, info] of Object.entries(res.byId)) byAnilistId.set(Number(id), info);
   }
 
   let updated = 0;
-  await store.mutate((d) => {
-    for (const item of d.items) {
-      if (item.type !== 'anime' || item.archived) continue;
-      const info = byAnilistId.get(item.anilistId);
-      if (!info) continue;
-      item.nextEpisode = info.nextEpisode;
-      item.nextAiringAt = info.nextAiringAt;
-      item.lastRefreshedAt = nowMs;
-      item.updatedAt = nowMs;
-      updated++;
-    }
-  });
+  if (byAnilistId.size > 0) {
+    await store.mutate((d) => {
+      for (const item of d.items) {
+        if (item.type !== 'anime' || item.archived) continue;
+        const info = byAnilistId.get(item.anilistId);
+        if (!info) continue;
+        item.nextEpisode = info.nextEpisode;
+        item.nextAiringAt = info.nextAiringAt;
+        item.lastRefreshedAt = nowMs;
+        item.updatedAt = nowMs;
+        updated++;
+      }
+    });
+  }
 
   await recordSource('anilist', error === null, error);
   return { ok: error === null, updated, error };

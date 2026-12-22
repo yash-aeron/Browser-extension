@@ -4,15 +4,19 @@ import * as anime from '../../modules/anime.js';
 import * as contests from '../../modules/contests.js';
 import * as tasks from '../../modules/tasks.js';
 import * as habits from '../../modules/habits.js';
-import { wallTimeToEpoch, systemTz } from '../../core/time.js';
-import { relativeInLabel } from '../../core/time.js';
+import { wallTimeToEpoch, systemTz, relativeInLabel } from '../../core/time.js';
 import { el } from '../shared/dom.js';
+import { icon } from '../shared/icons.js';
+import { applyTheme } from '../shared/theme.js';
 
 const msg = document.getElementById('msg');
 function setMsg(text, kind = '') {
   msg.textContent = text;
   msg.className = `msg ${kind}`;
 }
+
+document.getElementById('markIcon').append(icon('bell'));
+document.getElementById('openOptionsTop').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
 // ---- type tabs ----
 const tabs = document.querySelectorAll('.type-tab');
@@ -23,13 +27,22 @@ const forms = {
   task: document.getElementById('form-task'),
   habit: document.getElementById('form-habit'),
 };
-tabs.forEach((tab) =>
+for (const tab of tabs) {
+  tab.prepend(icon(tab.dataset.form));
   tab.addEventListener('click', () => {
     tabs.forEach((t) => t.classList.toggle('active', t === tab));
     for (const [name, form] of Object.entries(forms)) form.hidden = name !== tab.dataset.form;
     setMsg('');
-  }),
-);
+  });
+}
+
+function showTab(name) {
+  const tab = [...tabs].find((t) => t.dataset.form === name);
+  if (tab) tab.click();
+}
+
+// Theme init
+store.init().then(() => applyTheme(store.getSnapshot().settings.theme)).catch(() => {});
 
 // ---- problem form ----
 const titleInput = document.getElementById('title');
@@ -43,38 +56,43 @@ const notesInput = document.getElementById('notes');
 let platformTouched = false;
 platformSelect.addEventListener('change', () => (platformTouched = true));
 
-// Auto-detect the platform from the URL until the user picks one manually.
 urlInput.addEventListener('input', () => {
   if (platformTouched) return;
   const detected = problems.detectPlatform(urlInput.value);
   if (detected !== 'other') platformSelect.value = detected;
 });
 
-// Prefill from query params (context menu: "Add this page as a practice problem").
+// Prefill from query params (context menu or popup "Full form")
 {
   const params = new URLSearchParams(location.search);
+  const typeParam = params.get('type');
   const title = params.get('title');
   const url = params.get('url');
   const notes = params.get('notes');
-  if (title) titleInput.value = title;
-  if (url) {
-    urlInput.value = url;
-    const detected = problems.detectPlatform(url);
-    if (detected !== 'other') {
-      platformSelect.value = detected;
-      platformTouched = true;
+
+  if (typeParam && forms[typeParam]) showTab(typeParam);
+
+  if (typeParam === 'task') {
+    if (title) document.getElementById('tTitle').value = title;
+    const combinedNotes = [notes, url].filter(Boolean).join('\n');
+    if (combinedNotes) document.getElementById('tNotes').value = combinedNotes;
+    if (title || url) setMsg('Pre-filled from the page — pick a due date and add.');
+  } else {
+    if (title) titleInput.value = title;
+    if (url) {
+      urlInput.value = url;
+      const detected = problems.detectPlatform(url);
+      if (detected !== 'other') {
+        platformSelect.value = detected;
+        platformTouched = true;
+      }
+    }
+    if (notes) notesInput.value = notes;
+    if (title || url) {
+      setMsg('Pre-filled from the page — adjust and add.');
+      if (!typeParam) showTab('problem');
     }
   }
-  if (notes) notesInput.value = notes;
-  if (title || url) {
-    setMsg('Pre-filled from the page — adjust and add.');
-    showTab('problem');
-  }
-}
-
-function showTab(name) {
-  const tab = [...tabs].find((t) => t.dataset.form === name);
-  if (tab) tab.click();
 }
 
 forms.problem.addEventListener('submit', async (e) => {
@@ -118,7 +136,7 @@ forms.problem.addEventListener('submit', async (e) => {
 // ---- anime form ----
 const animeSearchInput = document.getElementById('animeSearch');
 const animeResults = document.getElementById('animeResults');
-let lastResults = []; // cached search results so rows can re-render after add/remove
+let lastResults = [];
 
 function watchlistIds() {
   return new Set(
@@ -158,7 +176,7 @@ function renderAnimeResults(results) {
           ? el('button', {
               class: 'btn',
               type: 'button',
-              text: '✓ In watchlist — remove?',
+              text: '✓ Tracked — remove?',
               title: 'Click to remove from your watchlist',
               onclick: (ev) => toggleAnime(r, ev.target),
             })
@@ -182,19 +200,11 @@ async function toggleAnime(mapped, button) {
         .items.find((i) => i.type === 'anime' && i.anilistId === mapped.anilistId);
       await anime.removeAnime(item.id);
       setMsg(`Removed "${mapped.title}" from your watchlist.`, 'ok');
-      button.textContent = '+ Watchlist';
-      button.className = 'btn btn-primary';
-      button.title = '';
     } else {
       button.disabled = true;
       button.textContent = 'Adding…';
       await anime.addAnime(mapped);
       setMsg(`Added "${mapped.title}" to your watchlist ✓`, 'ok');
-      button.disabled = false;
-      button.textContent = '✓ In watchlist — remove?';
-      button.title = 'Click to remove from your watchlist';
-      button.className = 'btn';
-      // lead times etc. are configurable in Options
       document.getElementById('animeOpenOptions').hidden = false;
     }
     renderAnimeResults(lastResults);
@@ -244,7 +254,7 @@ forms.contest.addEventListener('submit', async (e) => {
     setMsg('Title and start time are required.', 'err');
     return;
   }
-  const startAt = new Date(startRaw).getTime(); // datetime-local parses as local time
+  const startAt = new Date(startRaw).getTime();
   if (!Number.isFinite(startAt)) {
     setMsg('Could not parse the start time.', 'err');
     return;
@@ -267,7 +277,6 @@ forms.contest.addEventListener('submit', async (e) => {
 // ---- task form ----
 const tWhen = document.getElementById('tWhen');
 const tDate = document.getElementById('tDate');
-// Keep the two mutually exclusive: typing in one clears the other.
 tWhen.addEventListener('input', () => (tDate.value = ''));
 tDate.addEventListener('input', () => (tWhen.value = ''));
 
@@ -282,11 +291,11 @@ forms.task.addEventListener('submit', async (e) => {
   let dueAt = null;
   let hasTime = true;
   if (tWhen.value) {
-    dueAt = new Date(tWhen.value).getTime(); // datetime-local parses as local time
+    dueAt = new Date(tWhen.value).getTime();
   } else if (tDate.value) {
     const [y, m, d] = tDate.value.split('-').map(Number);
     if (y && m && d) {
-      dueAt = wallTimeToEpoch(y, m, d, 0, 0, systemTz()); // local midnight of the due day
+      dueAt = wallTimeToEpoch(y, m, d, 0, 0, systemTz());
       hasTime = false;
     }
   }
@@ -344,6 +353,8 @@ forms.habit.addEventListener('submit', async (e) => {
     await habits.addHabit({ title, schedule, notes: document.getElementById('hNotes').value });
     setMsg(`Added "${title}" ✓`, 'ok');
     forms.habit.reset();
+    hDaysBox.hidden = true;
+    hIntervalBox.hidden = true;
   } catch (err) {
     setMsg(`Failed to save: ${err.message}`, 'err');
   }

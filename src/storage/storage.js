@@ -28,6 +28,8 @@ const K = {
   cache: 'remindr.cache',
 };
 
+export const STORAGE_KEYS = K;
+
 // Storage keys vs snapshot field names differ, so keep the mapping explicit —
 // a mismatch here silently persists `undefined` over real data.
 const FIELDS = {
@@ -53,6 +55,23 @@ let chain = Promise.resolve();
 let inFlight = 0;
 let subscribed = false;
 const lastWritten = new Map(); // key → JSON we wrote last, to ignore our own change events
+const listeners = new Set();
+
+function notifyListeners(changedKeys) {
+  for (const fn of listeners) {
+    try {
+      fn({ changedKeys });
+    } catch (err) {
+      console.error('[remindr] storage subscriber failed:', err);
+    }
+  }
+}
+
+/** Subscribe to foreign storage changes. Returns an unsubscribe function. */
+export function subscribe(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
 function mergeCache(partial) {
   const c = {};
@@ -69,12 +88,27 @@ async function loadKey(area, key) {
 
 function onChanged(changes, _area) {
   if (inFlight > 0) return;
-  let foreign = false;
+  const changedKeys = [];
   for (const key of Object.values(K)) {
     if (!(key in changes)) continue;
-    if (lastWritten.get(key) !== JSON.stringify(changes[key].newValue)) foreign = true;
+    if (lastWritten.get(key) !== JSON.stringify(changes[key].newValue)) changedKeys.push(key);
   }
-  if (foreign) snap = null; // lazy: next init()/refresh() reloads from storage
+  if (!changedKeys.length) return;
+
+  if (snap) {
+    // Patch only the changed keys into a new snapshot instead of re-reading all 4 keys.
+    const next = { ...snap };
+    for (const key of changedKeys) {
+      const val = changes[key].newValue;
+      if (key === K.settings) next.settings = normalizeSettings(val);
+      else if (key === K.items) next.items = Array.isArray(val) ? structuredClone(val) : [];
+      else if (key === K.state) {
+        next.state = { ...DEFAULT_STATE, ...(val || {}), fired: { ...(val?.fired || {}) } };
+      } else if (key === K.cache) next.cache = mergeCache(val);
+    }
+    snap = next;
+  }
+  notifyListeners(changedKeys);
 }
 
 async function loadSnapshot() {
@@ -245,9 +279,50 @@ export async function patchState(patch) {
   });
 }
 
+export async function setCacheSources(updates) {
+  const entries = Object.entries(updates || {});
+  if (!entries.length) return;
+  const run = () =>
+    withStorageLock(async () => {
+      if (!subscribed) await init();
+      const current = mergeCache(await loadKey(chrome.storage.local, K.cache));
+      const before = JSON.stringify(current);
+      for (const [name, info] of entries) {
+        current[name] = { ...(current[name] || {}), ...info };
+      }
+      const after = JSON.stringify(current);
+      if (after !== before) {
+        inFlight++;
+        try {
+          lastWritten.set(K.cache, after);
+          await chrome.storage.local.set({ [K.cache]: current });
+        } finally {
+          inFlight--;
+        }
+      }
+      if (snap) snap = { ...snap, cache: current };
+    });
+  const result = chain.then(run, run);
+  chain = result.then(
+    () => {},
+    () => {},
+  );
+  return result;
+}
+
 export async function setCacheSource(name, info) {
+  return setCacheSources({ [name]: info });
+}
+
+/** Restore a previously captured item snapshot (upsert by id). */
+export async function restoreItem(item) {
+  if (!item || typeof item.id !== 'string') return null;
   return mutate((d) => {
-    d.cache[name] = { ...(d.cache[name] || {}), ...info };
+    const idx = d.items.findIndex((i) => i.id === item.id);
+    const copy = structuredClone(item);
+    if (idx >= 0) d.items[idx] = copy;
+    else d.items.push(copy);
+    return structuredClone(copy);
   });
 }
 

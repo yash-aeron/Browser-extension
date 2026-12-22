@@ -3,7 +3,7 @@
 // overdue), so the notification can never disagree with the digest page.
 
 import { itemsDueToday, itemsDueOn } from './due.js';
-import { localDateKey } from './time.js';
+import { localDateKey, dateKeyPlus } from './time.js';
 
 const SECTION_META = [
   ['problems', 'problem to review', 'problems to review'],
@@ -51,12 +51,13 @@ export function buildDigest(items, settings, nowMs, tz) {
     tasks: today.sections.tasks.filter((e) => e.state === 'overdue'),
   };
 
+  const todayKey = localDateKey(nowMs, tz);
   return {
-    dateKey: localDateKey(nowMs, tz),
+    dateKey: todayKey,
     summary: countSummary(today.sections, enabled),
     sections,
     tomorrow: {
-      dateKey: localDateKey(nowMs + 86_400_000, tz),
+      dateKey: dateKeyPlus(todayKey, 1),
       summary: countSummary(tomorrow.sections, enabled),
       sections: tomorrow.sections,
     },

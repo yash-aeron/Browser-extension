@@ -3,33 +3,96 @@
 <head>
   <meta charset="utf-8">
   <meta name="color-scheme" content="light dark">
+  <title>Remindr</title>
   <link rel="stylesheet" href="../src/ui/shared/fonts.css">
   <link rel="stylesheet" href="../src/ui/shared/base.css">
-  <link rel="stylesheet" href="../src/ui/digest/digest.css">
+  <link rel="stylesheet" href="../src/ui/shared/digest-view.css">
   <link rel="stylesheet" href="../src/ui/popup/popup.css">
 </head>
 <body>
   <script src="chrome-stub.js"></script>
-  <header class="top">
-    <div class="brand">
-      <span class="brand-mark"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg></span></span>
-      <div class="brand-text">
-        <span class="brand-name">Remindr</span>
-        <span class="brand-sub" id="dateLine"></span>
+  <div class="popup-shell" id="popupShell">
+    <header class="top">
+      <div class="brand">
+        <span class="brand-mark" id="brandIcon"></span>
+        <div class="brand-text">
+          <span class="brand-name">Remindr</span>
+          <span class="brand-sub" id="dateLine"></span>
+        </div>
+      </div>
+      <div class="head-actions">
+        <button id="syncBtn" class="btn-icon" type="button" title="Sync all sources" aria-label="Sync all sources"></button>
+        <button id="themeBtn" class="btn-icon" type="button" title="Theme: System" aria-label="Toggle theme"></button>
+        <button id="openOptions" class="btn-icon" type="button" title="Settings" aria-label="Open settings"></button>
+        <button id="quickAddBtn" class="btn btn-primary" type="button" title="Quick add (N)">
+          <span id="plusIcon"></span>
+          <span>Add</span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button class="tab active" data-tab="today" role="tab" aria-selected="true" type="button">
+        <span>Today</span>
+        <span class="tab-badge" id="todayCount" hidden>0</span>
+      </button>
+      <button class="tab" data-tab="upcoming" role="tab" aria-selected="false" type="button">
+        <span>Upcoming</span>
+        <span class="tab-badge" id="upcomingCount" hidden>0</span>
+      </button>
+      <button class="tab" data-tab="digest" role="tab" aria-selected="false" type="button">
+        <span>Digest</span>
+      </button>
+    </nav>
+
+    <div class="toolbar" id="toolbar">
+      <div class="filter-bar">
+        <div class="filter-row" id="filterRow" role="group" aria-label="Filter by type">
+          <button class="filter-chip active" data-filter="all" type="button">All</button>
+          <button class="filter-chip" data-filter="problems" type="button">Problems</button>
+          <button class="filter-chip" data-filter="anime" type="button">Anime</button>
+          <button class="filter-chip" data-filter="contests" type="button">Contests</button>
+          <button class="filter-chip" data-filter="habits" type="button">Habits</button>
+          <button class="filter-chip" data-filter="tasks" type="button">Tasks</button>
+        </div>
+        <button id="searchToggle" class="btn-icon search-toggle" type="button" title="Search (/)" aria-label="Toggle search" aria-expanded="false"></button>
+      </div>
+      <div class="search-wrap" id="searchWrap" hidden>
+        <span id="searchIcon" class="search-icon"></span>
+        <input id="searchInput" type="search" placeholder="Search reminders…  (Esc to close)" autocomplete="off" spellcheck="false" aria-label="Search reminders">
       </div>
     </div>
-    <div class="head-actions">
-      <button id="openOptions" class="btn" type="button" title="Settings"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.09a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg></span></button>
-      <button id="quickAdd" class="btn btn-primary" type="button" title="Quick add a reminder"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span></button>
+
+    <main id="view">
+      <div class="empty">Loading…</div>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden>
+      <span id="toastText"></span>
+      <button id="toastUndo" class="toast-undo" type="button" hidden>Undo</button>
     </div>
-  </header>
-  <nav class="tabs">
-    <button class="tab active" data-tab="today" type="button">Today</button>
-    <button class="tab" data-tab="digest" type="button">Digest</button>
-  </nav>
-  <main id="view">
-    <div class="empty">Loading…</div>
-  </main>
+
+    <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+    <section id="drawer" class="drawer" role="dialog" aria-modal="true" aria-label="Quick add reminder" hidden>
+      <div class="drawer-grab" aria-hidden="true"></div>
+      <div class="drawer-head">
+        <span class="drawer-title">Quick add</span>
+        <div class="drawer-head-actions">
+          <button id="openFullAdd" class="btn" type="button" title="Open full form in new tab">Full form</button>
+          <button id="closeDrawer" class="btn-icon" type="button" aria-label="Close quick add"></button>
+        </div>
+      </div>
+      <div class="drawer-tabs" id="drawerTabs">
+        <button class="drawer-tab active" data-dtype="problem" type="button">Problem</button>
+        <button class="drawer-tab" data-dtype="task" type="button">Task</button>
+        <button class="drawer-tab" data-dtype="habit" type="button">Habit</button>
+        <button class="drawer-tab" data-dtype="anime" type="button">Anime</button>
+        <button class="drawer-tab" data-dtype="contest" type="button">Contest</button>
+      </div>
+      <div id="drawerBody" class="drawer-body"></div>
+    </section>
+  </div>
+
   <script type="module" src="../src/ui/popup/popup.js"></script>
 </body>
 </html>

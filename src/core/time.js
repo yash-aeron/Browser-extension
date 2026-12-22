@@ -92,10 +92,20 @@ export function startOfLocalDay(ms, tz) {
   return wallTimeToEpoch(p.year, p.month, p.day, 0, 0, tz);
 }
 
-/** Last instant (23:59:59.999) of the local day containing `ms`. */
+/** Last instant (23:59:59.999) of the local day containing `ms`. DST-safe. */
 export function endOfLocalDay(ms, tz) {
-  const p = wallParts(ms + DAY_MS, tz); // any instant tomorrow
-  return wallTimeToEpoch(p.year, p.month, p.day, 0, 0, tz) - 1;
+  const [y, m, d] = keyToYmd(dateKeyPlus(localDateKey(ms, tz), 1));
+  return wallTimeToEpoch(y, m, d, 0, 0, tz) - 1;
+}
+
+/** Start and end instants ({ sod, eod }) of a local date key 'YYYY-MM-DD'. DST-safe. */
+export function dayBoundsForKey(key, tz) {
+  const [y, m, d] = keyToYmd(key);
+  const [ny, nm, nd] = keyToYmd(dateKeyPlus(key, 1));
+  return {
+    sod: wallTimeToEpoch(y, m, d, 0, 0, tz),
+    eod: wallTimeToEpoch(ny, nm, nd, 0, 0, tz) - 1,
+  };
 }
 
 function keyToYmd(key) {
@@ -169,18 +179,44 @@ export function relativeInLabel(ms, nowMs) {
   return `in ${Math.round(mins / 60 / 24)}d`;
 }
 
-// ---- UI formatting (system locale/timezone) ----
+// ---- UI formatting (system locale/timezone, cached formatters) ----
+
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const dateTimeFmt = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+const shortDateFmt = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+});
+const utcShortDateFmt = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
 
 export function formatTimeMs(ms) {
-  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(ms);
+  return timeFmt.format(ms);
 }
 
 export function formatDateTimeMs(ms) {
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(ms);
+  return dateTimeFmt.format(ms);
+}
+
+export function formatShortDateMs(ms) {
+  return shortDateFmt.format(ms);
+}
+
+/** Format a local date key 'YYYY-MM-DD' as 'Mon, Dec 22'. */
+export function formatDateKeyLabel(key) {
+  const parsed = keyToYmd(key);
+  if (!parsed) return String(key || '');
+  const [y, m, d] = parsed;
+  return utcShortDateFmt.format(Date.UTC(y, m - 1, d, 12));
 }

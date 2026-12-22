@@ -12,112 +12,168 @@
   <script src="chrome-stub.js"></script>
   <main class="wrap">
     <header class="page-head">
-      <h1>Remindr options</h1>
-      <span id="saved" class="saved" role="status"></span>
+      <div class="head-left">
+        <span class="brand-mark" id="brandIcon"></span>
+        <div>
+          <h1>Remindr options</h1>
+          <p class="head-sub muted">Preferences, sync accounts, item management &amp; backup</p>
+        </div>
+      </div>
+      <div class="head-right">
+        <span id="saved" class="saved" role="status"></span>
+        <button id="openDigest" class="btn" type="button">Digest</button>
+        <button id="openAdd" class="btn btn-primary" type="button">Quick Add</button>
+      </div>
     </header>
 
-    <section>
-      <h2>Spaced repetition</h2>
-      <label for="ladder">Global interval ladder (days)</label>
-      <input id="ladder" placeholder="1, 3, 7, 14, 30" autocomplete="off">
-      <p class="hint">Comma-separated day counts. Individual problems can override this with their own ladder.</p>
-    </section>
+    <div class="options-layout">
+      <nav class="sidebar" id="sidebar" aria-label="Settings sections">
+        <button class="nav-btn active" data-panel="general" type="button">General &amp; Theme</button>
+        <button class="nav-btn" data-panel="autoimport" type="button">Auto-Import</button>
+        <button class="nav-btn" data-panel="notifications" type="button">Contests &amp; Alerts</button>
+        <button class="nav-btn" data-panel="digest" type="button">Daily Digest</button>
+        <button class="nav-btn" data-panel="items" type="button">
+          <span>Manage Items</span>
+          <span class="nav-count" id="navItemCount">0</span>
+        </button>
+        <button class="nav-btn" data-panel="backup" type="button">Backup &amp; Restore</button>
+      </nav>
 
-    <section>
-      <h2>Auto-import solved problems</h2>
-      <p class="hint">Enter your public usernames (or paste your profile link). Every 30 minutes Remindr reads your accepted submissions and adds new problems to your review ladder. Re-solving a problem that is due counts as a review.</p>
-      <div class="row3">
-        <div>
-          <label for="handleLeetcode">LeetCode username</label>
-          <input id="handleLeetcode" data-platform="leetcode" autocomplete="off" spellcheck="false" placeholder="e.g. alice">
-          <div class="msg sync-status" id="statusLeetcode" role="status"></div>
-        </div>
-        <div>
-          <label for="handleCodeforces">Codeforces handle</label>
-          <input id="handleCodeforces" data-platform="codeforces" autocomplete="off" spellcheck="false" placeholder="e.g. tourist">
-          <div class="msg sync-status" id="statusCodeforces" role="status"></div>
-        </div>
-        <div>
-          <label for="handleGfg">GeeksforGeeks username</label>
-          <input id="handleGfg" data-platform="gfg" autocomplete="off" spellcheck="false" placeholder="e.g. bob123">
-          <div class="msg sync-status" id="statusGfg" role="status"></div>
-        </div>
-      </div>
-      <div class="check-row">
-        <button class="btn" id="syncNow" type="button">Sync now</button>
-      </div>
-      <p class="hint">The first sync for a username imports your recent solves (up to 50 per platform; LeetCode only exposes your last 20), with first reviews spread 5 per day so they don't all fall due at once. LeetCode and GeeksforGeeks use unofficial APIs and may break without notice.</p>
-    </section>
+      <div class="panel-area">
+        <div id="settingsRoot">
+          <section data-panel-view="general">
+            <h2>General &amp; Theme</h2>
+            <div class="row2">
+              <div>
+                <label for="themeSelect">Appearance</label>
+                <select id="themeSelect">
+                  <option value="system">System (follow browser)</option>
+                  <option value="light">Light (warm cream)</option>
+                  <option value="dark">Dark (charcoal neon)</option>
+                </select>
+              </div>
+              <div>
+                <label for="ladder">Global interval ladder (days)</label>
+                <input id="ladder" placeholder="1, 3, 7, 14, 30" autocomplete="off">
+              </div>
+            </div>
+            <p class="hint">Comma-separated day counts for spaced repetition. Individual problems can override this ladder.</p>
+          </section>
 
-    <section>
-      <h2>Contests</h2>
-      <div class="check-row">
-        <label class="check"><input type="checkbox" id="pfCodeforces"> Sync Codeforces contests</label>
-        <label class="check"><input type="checkbox" id="pfLeetcode"> Sync LeetCode contests</label>
-      </div>
-    </section>
+          <section data-panel-view="autoimport" hidden>
+            <h2>Auto-import solved problems</h2>
+            <p class="hint">Enter your public usernames (or paste your profile link). Every 30 minutes Remindr reads your accepted submissions and adds new problems to your review ladder. Re-solving a due problem counts as a review.</p>
+            <div class="row3">
+              <div>
+                <label for="handleLeetcode">LeetCode username</label>
+                <input id="handleLeetcode" data-platform="leetcode" autocomplete="off" spellcheck="false" placeholder="e.g. alice">
+                <div class="msg sync-status" id="statusLeetcode" role="status"></div>
+              </div>
+              <div>
+                <label for="handleCodeforces">Codeforces handle</label>
+                <input id="handleCodeforces" data-platform="codeforces" autocomplete="off" spellcheck="false" placeholder="e.g. tourist">
+                <div class="msg sync-status" id="statusCodeforces" role="status"></div>
+              </div>
+              <div>
+                <label for="handleGfg">GeeksforGeeks username</label>
+                <input id="handleGfg" data-platform="gfg" autocomplete="off" spellcheck="false" placeholder="e.g. bob123">
+                <div class="msg sync-status" id="statusGfg" role="status"></div>
+              </div>
+            </div>
+            <div class="action-row">
+              <button class="btn btn-primary" id="syncNow" type="button">Sync now</button>
+            </div>
+            <p class="hint">First sync imports recent solves (up to 50 per platform; LeetCode exposes the last 20), spread 5 per day. LeetCode and GeeksforGeeks use unofficial endpoints and may break without notice.</p>
+          </section>
 
-    <section>
-      <h2>Notifications</h2>
-      <div class="row2">
-        <div>
-          <label for="animeLead">Anime lead time (minutes before airing)</label>
-          <input id="animeLead" type="number" min="1" max="720">
-        </div>
-        <div>
-          <label for="contestLeads">Contest lead times (minutes, comma-separated)</label>
-          <input id="contestLeads" placeholder="1440, 30" autocomplete="off">
-        </div>
-      </div>
-      <div class="row2">
-        <div>
-          <label for="snoozeMinutes">Snooze length (minutes, 5–1440)</label>
-          <input id="snoozeMinutes" type="number" min="5" max="1440" step="5">
-        </div>
-      </div>
-      <label class="check"><input type="checkbox" id="remindAll"> Remind me for ALL contests (not just starred)</label>
-    </section>
+          <section data-panel-view="notifications" hidden>
+            <h2>Contests &amp; Notifications</h2>
+            <div class="check-row">
+              <label class="check"><input type="checkbox" id="pfCodeforces"> Sync Codeforces contests</label>
+              <label class="check"><input type="checkbox" id="pfLeetcode"> Sync LeetCode contests</label>
+              <label class="check"><input type="checkbox" id="remindAll"> Remind for ALL contests</label>
+            </div>
+            <div class="row3">
+              <div>
+                <label for="animeLead">Anime lead time (min)</label>
+                <input id="animeLead" type="number" min="1" max="720">
+              </div>
+              <div>
+                <label for="contestLeads">Contest leads (min)</label>
+                <input id="contestLeads" placeholder="1440, 30" autocomplete="off">
+              </div>
+              <div>
+                <label for="snoozeMinutes">Snooze length (5–1440 min)</label>
+                <input id="snoozeMinutes" type="number" min="5" max="1440" step="5">
+              </div>
+            </div>
+          </section>
 
-    <section>
-      <h2>Daily digest</h2>
-      <label class="check"><input type="checkbox" id="digestEnabled"> Enable the morning digest</label>
-      <div class="row2">
-        <div>
-          <label for="digestTime">Digest time</label>
-          <input id="digestTime" type="time">
+          <section data-panel-view="digest" hidden>
+            <h2>Daily digest</h2>
+            <div class="check-row">
+              <label class="check"><input type="checkbox" id="digestEnabled"> Morning digest</label>
+              <label class="check"><input type="checkbox" id="eveningEnabled"> Evening tomorrow-preview</label>
+            </div>
+            <div class="row2">
+              <div>
+                <label for="digestTime">Morning time</label>
+                <input id="digestTime" type="time">
+              </div>
+              <div>
+                <label for="eveningTime">Evening preview time</label>
+                <input id="eveningTime" type="time">
+              </div>
+            </div>
+            <label>Sections to include</label>
+            <div class="check-row" id="digestSections">
+              <label class="check"><input type="checkbox" value="problems"> Problems</label>
+              <label class="check"><input type="checkbox" value="anime"> Anime</label>
+              <label class="check"><input type="checkbox" value="contests"> Contests</label>
+              <label class="check"><input type="checkbox" value="habits"> Habits</label>
+              <label class="check"><input type="checkbox" value="tasks"> Tasks</label>
+            </div>
+            <p class="hint">If Chrome is closed at digest time, the digest fires the next time Chrome starts — never skipped, never duplicated.</p>
+          </section>
         </div>
-        <div>
-          <label for="eveningTime">Evening "tomorrow preview" time</label>
-          <input id="eveningTime" type="time">
-        </div>
-      </div>
-      <label class="check"><input type="checkbox" id="eveningEnabled"> Also send an evening tomorrow-preview</label>
-      <label>Sections to include</label>
-      <div class="check-row" id="digestSections">
-        <label class="check"><input type="checkbox" value="problems"> Problems</label>
-        <label class="check"><input type="checkbox" value="anime"> Anime</label>
-        <label class="check"><input type="checkbox" value="contests"> Contests</label>
-        <label class="check"><input type="checkbox" value="habits"> Habits</label>
-        <label class="check"><input type="checkbox" value="tasks"> Tasks</label>
-      </div>
-      <p class="hint">If Chrome is closed at digest time, the digest is sent the next time Chrome starts — never skipped, never twice.</p>
-    </section>
 
-    <section>
-      <h2>Import / export</h2>
-      <div class="check-row">
-        <button class="btn" id="exportBtn" type="button">Export JSON</button>
-        <button class="btn" id="importBtn" type="button">Import JSON…</button>
-        <input type="file" id="importFile" accept="application/json,.json" hidden>
-      </div>
-      <p class="hint">Export contains settings and all items. Import replaces current data (invalid items are skipped and reported).</p>
-      <div id="importReport" class="msg" role="status"></div>
-    </section>
+        <section data-panel-view="items" hidden>
+          <h2>Manage items (<span id="itemCount">0</span>)</h2>
+          <div class="items-toolbar">
+            <input id="itemSearch" type="search" placeholder="Search items by title, platform, URL, or note…" autocomplete="off" spellcheck="false">
+            <div class="filter-pills" id="itemFilters">
+              <button class="filter-pill active" data-type="all" type="button">All</button>
+              <button class="filter-pill" data-type="problem" type="button">Problems</button>
+              <button class="filter-pill" data-type="anime" type="button">Anime</button>
+              <button class="filter-pill" data-type="contest" type="button">Contests</button>
+              <button class="filter-pill" data-type="habit" type="button">Habits</button>
+              <button class="filter-pill" data-type="task" type="button">Tasks</button>
+            </div>
+            <div class="items-toolbar-right">
+              <label class="check compact"><input type="checkbox" id="showArchived"> Show archived</label>
+              <button id="clearDoneTasks" class="btn" type="button">Clear completed tasks</button>
+            </div>
+          </div>
+          <div id="itemMsg" class="msg" role="status"></div>
+          <div id="items"></div>
+          <div id="showMoreWrap" class="show-more-wrap" hidden>
+            <button id="showMoreBtn" class="btn" type="button">Show more</button>
+          </div>
+        </section>
 
-    <section>
-      <h2>Items (<span id="itemCount">0</span>)</h2>
-      <div id="items"></div>
-    </section>
+        <section data-panel-view="backup" hidden>
+          <h2>Backup &amp; Restore</h2>
+          <div class="action-row">
+            <button class="btn btn-primary" id="exportBtn" type="button">Export JSON</button>
+            <button class="btn" id="importMergeBtn" type="button">Import (Merge)…</button>
+            <button class="btn btn-danger" id="importReplaceBtn" type="button">Import (Replace all)…</button>
+            <input type="file" id="importFile" accept="application/json,.json" hidden>
+          </div>
+          <p class="hint"><strong>Merge</strong> keeps existing items and skips duplicates (by ID or problem URL). <strong>Replace all</strong> overwrites settings and all items.</p>
+          <div id="importReport" class="msg" role="status"></div>
+        </section>
+      </div>
+    </div>
   </main>
   <script type="module" src="../src/ui/options/options.js"></script>
 </body>

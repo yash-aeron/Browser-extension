@@ -6,11 +6,24 @@
   <title>Remindr digest</title>
   <link rel="stylesheet" href="../shared/fonts.css">
   <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="../shared/digest-view.css">
   <link rel="stylesheet" href="digest.css">
 </head>
 <body>
   <main class="wrap">
-    <h1 id="heading">Daily digest</h1>
+    <header class="digest-head">
+      <div class="head-left">
+        <span class="accent-bar" aria-hidden="true"></span>
+        <div>
+          <h1 id="heading">Daily digest</h1>
+          <p class="digest-subhead muted" id="subhead">Everything due today and coming up tomorrow</p>
+        </div>
+      </div>
+      <div class="digest-head-actions">
+        <button id="openOptions" class="btn" type="button">Options</button>
+        <button id="openAdd" class="btn btn-primary" type="button">Quick Add</button>
+      </div>
+    </header>
     <div id="view"><p class="muted">Loading…</p></div>
   </main>
   <script type="module" src="digest.js"></script>

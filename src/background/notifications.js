@@ -5,6 +5,7 @@ import * as store from '../storage/storage.js';
 import * as problems from '../modules/problems.js';
 import * as tasks from '../modules/tasks.js';
 import * as habits from '../modules/habits.js';
+import { sanitizeUrl } from '../core/schema.js';
 import { snoozeLabel, notificationId, parseNotificationId } from '../core/notify.js';
 
 const ICON = 'icons/icon128.png';
@@ -70,7 +71,8 @@ export async function handleNotificationClick(id, buttonIndex = -1) {
 
   if (item.type === 'contest' || item.type === 'anime') {
     // Single Open button (or body click).
-    if (item.url || item.siteUrl) chrome.tabs.create({ url: item.url || item.siteUrl });
+    const safe = sanitizeUrl(item.url || item.siteUrl);
+    if (safe) chrome.tabs.create({ url: safe });
   } else if (buttonIndex === 0) {
     if (item.type === 'problem') await problems.gradeProblem(itemId, 'reviewed');
     else if (item.type === 'task') await tasks.completeTask(itemId);
@@ -97,7 +99,8 @@ export async function handleContextMenu(info) {
   } catch {
     // fall back to the click data alone
   }
-  const params = new URLSearchParams({ title, url });
+  const type = problems.detectPlatform(url) !== 'other' ? 'problem' : 'task';
+  const params = new URLSearchParams({ type, title, url });
   chrome.tabs.create({
     url: chrome.runtime.getURL(`src/ui/quickadd/quickadd.html?${params}`),
   });
